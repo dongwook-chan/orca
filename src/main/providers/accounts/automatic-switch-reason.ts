@@ -15,11 +15,6 @@ import type { GlobalSettings } from '../../../shared/settings/global-settings-ty
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 import type { AntigravityAccountVault } from '../../antigravity/native-account-store'
 import type { OrderedAccountProvider } from '../../../shared/agent-accounts/provider-account-order'
-import {
-  hasSwitchDestination,
-  switchDestinationBlock,
-  type SwitchDestinationAccount
-} from '../../../shared/agent-accounts/switch-destination'
 import { getRuntimeDesktopSurface } from '../../runtime/construction/runtime-desktop-surface'
 
 export type AccountSwitchSettings = ReturnType<RuntimeStore['getSettings']> &
@@ -45,6 +40,8 @@ export function sameAutomaticSwitchSettings(
   }
   const shared =
     latest.automaticAccountSwitching === before.automaticAccountSwitching &&
+    latest.reserveAccounts?.[provider] === before.reserveAccounts?.[provider] &&
+    latest.confirmedAccountStops?.[provider] === before.confirmedAccountStops?.[provider] &&
     latest.automaticAccountReturn === before.automaticAccountReturn &&
     latest.pendingAccountReturns?.[provider] === before.pendingAccountReturns?.[provider] &&
     latest.automaticAccountSwitchStrategy === before.automaticAccountSwitchStrategy &&
@@ -145,6 +142,7 @@ export const translateAutomaticSwitchText = (
 const translate = translateAutomaticSwitchText
 
 export type AutomaticAccountSwitchSkipReason =
+  | 'reserve-held'
   | 'no-other-account'
   | 'all-cooling-down'
   | 'all-paused'
@@ -172,17 +170,7 @@ export const pickAutomaticSwitchSkipReason = (flags: {
             ? 'not-signed-in'
             : 'no-other-account'
 
-export function otherHostAccountsSkipReason(
-  accounts: readonly SwitchDestinationAccount[],
-  activeId: string | null,
-  paused: ReadonlySet<string>
-): 'no-other-account' | 'all-paused' | undefined {
-  return hasSwitchDestination(accounts, activeId, paused)
-    ? undefined
-    : accounts.some((a) => a.id !== activeId && switchDestinationBlock(a, paused) === 'paused')
-      ? 'all-paused'
-      : 'no-other-account'
-}
+export { otherHostAccountsSkipReason } from './other-saved-account'
 
 export function automaticAccountSwitchReasonText(
   reason: AutomaticAccountSwitchSkipReason,
@@ -195,6 +183,12 @@ export function automaticAccountSwitchReasonText(
         'accounts.automaticSwitchReason.staysOnProfile',
         'This chat stays on {{from}}. New chats use {{to}}.',
         { from: profiles?.from ?? agent, to: profiles?.to ?? agent }
+      )
+    case 'reserve-held':
+      return translate(
+        'accounts.automaticSwitchReason.reserveHeld',
+        'Orca kept {{agent}} reserves on hold because it could not confirm that all regular accounts reached their limits.',
+        { agent }
       )
     case 'no-other-account':
       return translate(

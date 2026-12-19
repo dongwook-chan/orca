@@ -41,7 +41,7 @@ import {
 } from '@/lib/provider-accounts/antigravity-account-switch-toasts'
 import { useAgyAccountList } from '@/runtime/provider-accounts/sign-in/agy-account-list-store'
 import { ACCOUNTS_SECTION_IDS } from '../accounts-search'
-import type { AccountsPanePaused } from '../accounts-pane-types'
+import type { AccountsPanePaused, ReserveControl } from '../accounts-pane-types'
 import { runAntigravityAccountRename } from './antigravity-account-rename-runner'
 import { agyAccountSearchText, agyAccountView, agyCurrentLabel } from './antigravity-account-view'
 import {
@@ -55,6 +55,7 @@ export function AntigravityAccountsSection({
   owner,
   accountSwitchingEnabled,
   reorderEnabled,
+  reserveControl,
   pausedAccounts,
   target,
   label,
@@ -68,6 +69,7 @@ export function AntigravityAccountsSection({
   accountSwitchingEnabled: boolean
   reorderEnabled: boolean
   pausedAccounts?: AccountsPanePaused
+  reserveControl?: ReserveControl
   target: AntigravityAccountTarget
   label: string
   limits?: Parameters<typeof agyAccountView>[1]
@@ -385,6 +387,7 @@ export function AntigravityAccountsSection({
           cancel: (account) =>
             setRenameTarget((current) => (current?.id === account.id ? null : current))
         }}
+        reserveControl={reserveControl}
         pause={chats ? pausedAccounts : undefined}
         terminalOnly={chatAuth.skipsGoogleLogin}
         {...(signInControls ? { signIn: signInControls } : {})}

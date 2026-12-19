@@ -1,3 +1,4 @@
+import { isReserve } from '../../../../shared/settings/reserve-accounts'
 import { agentSessionAccountHomePath } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -211,6 +212,7 @@ export function earliestOtherCoolingDownAccountResetAt(
   if (s.automaticAccountSwitching !== true || !isSwitchProvider(p)) {
     return undefined
   }
+  // A future reset alone cannot prove that a reserve will be available to this chat.
   const paused = readPausedAccountIds(s, p)
   const demand = demandEval.deriveAccountQuotaDemand({ provider: p, model })
   const obs = p === 'antigravity' ? undefined : rl?.cachedAccountUsage(p, true)
@@ -231,14 +233,17 @@ export function earliestOtherCoolingDownAccountResetAt(
     const sc = typeof sourceId === 'string' ? c(sourceId) : sourceId
     const isSrc = (a: (typeof agy)[number]) =>
       sourceId !== undefined ? c(a.accountId) === sc : Boolean(a.selected ?? a.active)
-    const ok = (a: (typeof agy)[number]) => !isSrc(a) && !paused.has(a.accountId)
+    const ok = (a: (typeof agy)[number]) =>
+      !isSrc(a) &&
+      !paused.has(a.accountId) &&
+      !s.reserveAccounts?.antigravity?.some((row) => row.id === a.accountId && row.reserve)
     const vs = agy.length > 1 ? agy.filter(ok).map((a) => check(a.accountId, a.rateLimits)) : []
     return demandEval.earliestViablePayerResetAt(vs, now)
   }
   const activeId = sourceId !== undefined ? sourceId : hostSelectionId(p, s)
   const roster = (p === 'claude' ? s.claudeManagedAccounts : s.codexManagedAccounts) ?? []
   const vs = roster.flatMap((a) => {
-    if (a.id === activeId || switchDestinationBlock(a, paused)) {
+    if (a.id === activeId || isReserve(s, p, a) || switchDestinationBlock(a, paused)) {
       return []
     }
     const r =

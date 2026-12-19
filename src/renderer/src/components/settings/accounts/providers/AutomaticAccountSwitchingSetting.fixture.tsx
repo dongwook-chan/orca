@@ -1,3 +1,4 @@
+import type { GlobalSettings } from '../../../../../../shared/settings/global-settings-types'
 import { useState } from 'react'
 import type { AutomaticAccountSwitchStrategy } from '../../../../../../shared/settings/host-owned-settings'
 import { SettingsGroup } from '../../section-layout/SettingsGroup'
@@ -14,7 +15,10 @@ import { SettingsSection } from '../../section-layout/SettingsSection'
 import { SettingsSectionStack } from '../../section-layout/SettingsSectionStack'
 import { renderClaudeAccountsSection } from '../claude/accounts-pane-claude-section'
 import type { AccountsPaneSectionModel } from '../accounts-pane-types'
-import { AutomaticAccountSwitchingSetting } from './AutomaticAccountSwitchingSetting'
+import {
+  AutomaticAccountSwitchingSetting,
+  useAutomaticAccountSwitching
+} from './AutomaticAccountSwitchingSetting'
 
 const BASE_TIMESTAMP = Date.UTC(2026, 10, 27, 19, 3, 0)
 
@@ -57,7 +61,27 @@ function AccountsSwitchFixture({
   const [enabled, setEnabled] = useState(initialEnabled)
   const [activeId, setActiveId] = useState<string | null>('a1')
   const [order, setOrder] = useState<ProviderAccountOrder>({ claude: ['a1', 'a2'] })
-  const settings = getDefaultSettings('/fixture')
+  const [settings, setSettings] = useState<GlobalSettings>(() => ({
+    ...getDefaultSettings('/fixture'),
+    automaticAccountSwitching: initialEnabled,
+    reserveAccounts:
+      initialStrategy === 'fixed'
+        ? { claude: [{ id: 'a2', createdAt: BASE_TIMESTAMP - 86_400_000, reserve: true }] }
+        : {}
+  }))
+  const controls = useAutomaticAccountSwitching({
+    available: true,
+    environmentId: null,
+    settings: { ...settings, automaticAccountSwitching: enabled },
+    updateSettingsOrThrow: async (patch) => {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      setSettings((current) => ({
+        ...current,
+        ...patch,
+        reserveAccounts: patch.reserveAccounts ?? current.reserveAccounts
+      }))
+    }
+  })
   const claudeAccountUsage = indexAccountUsageObservations<ProviderRateLimits>(
     null,
     SEEDED_CLAUDE_ACCOUNTS.map((account, index) => ({
@@ -86,6 +110,8 @@ function AccountsSwitchFixture({
   }
   const model: AccountsPaneSectionModel = {
     settings,
+    reserveControl: controls?.reserveControl,
+    pausedAccounts: controls?.pausedAccounts,
     accountOrder: {
       value: order,
       save: enabled
@@ -159,6 +185,7 @@ function AccountsSwitchFixture({
                 <AutomaticAccountSwitchingSetting
                   label="Switch accounts automatically"
                   switching={{
+                    reserveControl: controls?.reserveControl,
                     enabled,
                     strategy,
                     fiveHour,

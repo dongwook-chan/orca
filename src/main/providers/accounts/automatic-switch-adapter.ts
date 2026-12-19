@@ -278,6 +278,7 @@ export type AutomaticSwitchAdapter = {
 
 export type AccountSwitchStatePatch = Pick<
   AutomaticAccountSwitchSettings,
+  | 'confirmedAccountStops'
   | 'pendingAccountReturns'
   | 'accountCooldowns'
   | 'automaticAccountSwitchHandledCuts'

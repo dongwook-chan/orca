@@ -106,6 +106,8 @@ export function NativeChatUsageLimitActionsProvider({
       pane.target.kind === 'local' &&
       !view.wslDistro &&
       !isWslUncPath(directory?.worktreePath ?? ''),
+    stop: view.usageLimitCut,
+    model: chatModel(recovery.optionSnapshot),
     provider: switchProvider
   })
   const hostId = executionHostIdForStructuredTarget(pane.target)

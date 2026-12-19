@@ -1,3 +1,4 @@
+import { isReserve, type ReserveAccounts } from '../../../../../../shared/settings/reserve-accounts'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import {
@@ -23,7 +24,11 @@ import { useServerSettingValue, type HostSettingsReply } from '../../host-scope/
 import { SettingsRow, SettingsSwitchRow } from '../../form-controls/SettingsFormControls'
 import { SettingsTitleWithBadge } from '../../form-controls/SettingsTitleWithBadge'
 import { SearchableSetting } from '../../section-layout/SearchableSetting'
-import type { AccountsPanePaused, AccountsPaneSectionModel } from '../accounts-pane-types'
+import type {
+  AccountsPanePaused,
+  AccountsPaneSectionModel,
+  ReserveControl
+} from '../accounts-pane-types'
 
 const EMPTY_PAUSED_ACCOUNTS: PausedAccounts = {}
 
@@ -35,6 +40,7 @@ type HostAutomaticSwitchState = {
   enabled: boolean
   returnOnRecovery?: boolean
   strategy?: AutomaticAccountSwitchStrategy
+  reserveAccounts?: ReserveAccounts
   pausedAccounts?: PausedAccounts
 }
 
@@ -56,6 +62,9 @@ const readSetting = (settings: HostSettingsReply): HostAutomaticSwitchState | un
       : undefined,
     strategy: hostAcceptsSettingWrite(settings, 'automaticAccountSwitchStrategy')
       ? readHostOwnedSetting(settings, 'automaticAccountSwitchStrategy')
+      : undefined,
+    reserveAccounts: hostAcceptsSettingWrite(settings, 'reserveAccounts')
+      ? readHostOwnedSetting(settings, 'reserveAccounts')
       : undefined,
     pausedAccounts: hostAcceptsSettingWrite(settings, 'pausedAccounts')
       ? readHostOwnedSetting(settings, 'pausedAccounts')
@@ -89,6 +98,7 @@ export function useAutomaticAccountSwitching({
     [owner, retry]
   )
   const [localPendingPaused, setLocalPendingPaused] = useState<PausedAccounts | null>(null)
+  const [savingReserve, startReserve] = useTransition()
   const localGenerationRef = useRef(0)
 
   if (!available || (owner && setting.state !== 'ready')) {
@@ -112,6 +122,24 @@ export function useAutomaticAccountSwitching({
     ? remote.pausedAccounts
     : (localPendingPaused ?? settings.pausedAccounts ?? EMPTY_PAUSED_ACCOUNTS)
 
+  const reserveAccounts = remote
+    ? remote.reserveAccounts
+    : resolveHostOwnedSetting(settings, 'reserveAccounts')
+  const reserveControl: ReserveControl | undefined =
+    enabled && reserveAccounts
+      ? (provider, { id, createdAt }, busy) => {
+          const reserved = isReserve({ reserveAccounts }, provider, { id, createdAt })
+          return {
+            reserved,
+            disabled: busy || savingReserve,
+            onToggle: () =>
+              startReserve(() =>
+                save({ reserveAccounts: { [provider]: [{ id, createdAt, reserve: !reserved }] } })
+              )
+          }
+        }
+      : undefined
+
   const pausedAccounts: AccountsPanePaused | undefined =
     enabled && pausedValue !== undefined
       ? {
@@ -130,6 +158,7 @@ export function useAutomaticAccountSwitching({
                 returnOnRecovery,
                 fiveHour,
                 weekly,
+                reserveAccounts,
                 pausedAccounts: nextMap
               })
               return
@@ -152,6 +181,7 @@ export function useAutomaticAccountSwitching({
   const save = async (
     patch:
       | Partial<Record<ThresholdKey, number | null>>
+      | { reserveAccounts: ReserveAccounts }
       | { automaticAccountReturn: boolean }
       | { automaticAccountSwitching: boolean }
       | { automaticAccountSwitchStrategy: AutomaticAccountSwitchStrategy }
@@ -171,6 +201,7 @@ export function useAutomaticAccountSwitching({
     saveThreshold: (key: ThresholdKey, percent: number | null) => save({ [key]: percent }),
     saveReturn: (on: boolean) => save({ automaticAccountReturn: on }),
     pausedAccounts,
+    reserveControl,
     save: (on: boolean) => save({ automaticAccountSwitching: on }),
     saveStrategy: (next: AutomaticAccountSwitchStrategy) =>
       save({ automaticAccountSwitchStrategy: next })
@@ -187,6 +218,7 @@ export function AutomaticAccountSwitchingSetting({
     saveThreshold,
     returnOnRecovery,
     saveReturn,
+    reserveControl,
     save: saveSetting,
     saveStrategy
   }
@@ -194,6 +226,7 @@ export function AutomaticAccountSwitchingSetting({
   label: string
   switching: Pick<
     NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>,
+    | 'reserveControl'
     | 'enabled'
     | 'save'
     | 'strategy'
@@ -265,10 +298,15 @@ export function AutomaticAccountSwitchingSetting({
           }
           description={
             enabled
-              ? t(
-                  'accounts.directory.order',
-                  'Drag accounts to change their order. You can still switch to paused accounts manually.'
-                )
+              ? reserveControl
+                ? t(
+                    'accounts.reserve.help',
+                    'Use the account menu to set a reserve. Orca switches to it only when all regular accounts reach their limits.'
+                  )
+                : t(
+                    'accounts.directory.order',
+                    'Drag accounts to change their order. You can still switch to paused accounts manually.'
+                  )
               : t(
                   'accounts.directory.auto',
                   'Try the next eligible account when a usage limit is reached.'

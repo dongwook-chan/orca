@@ -1,3 +1,5 @@
+import { mergeReserves } from '../../applying-settings/reserve-accounts-update'
+import { QuotaStopsSchema } from '../../../../shared/settings/reserve-accounts'
 import { loadPendingReturns } from '../../../providers/accounts/account-return-state'
 import { normalizeAgentDefaultSurface } from '../../../../shared/native-chat/settings/native-chat-providers'
 import { normalizeUsageLimitAutoContinueDefaultOn } from '../../../../shared/native-chat/settings/native-chat-usage-limit-auto-continue'
@@ -246,6 +248,12 @@ export function normalizeLoadedGlobalSettings(
       'automaticAccountWeeklyPercent'
     ),
     automaticAccountReturn: readHostOwnedSetting(parsed.settings ?? {}, 'automaticAccountReturn'),
+    reserveAccounts: mergeReserves(
+      undefined,
+      parsed.settings?.reserveAccounts,
+      parsed.settings ?? {}
+    ),
+    confirmedAccountStops: QuotaStopsSchema.safeParse(parsed.settings?.confirmedAccountStops).data,
     pendingAccountReturns: loadPendingReturns(parsed.settings ?? {}),
     automaticAccountSwitchStrategy: readHostOwnedSetting(
       parsed.settings ?? {},

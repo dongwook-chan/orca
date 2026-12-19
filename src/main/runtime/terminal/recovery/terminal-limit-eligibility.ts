@@ -97,6 +97,8 @@ export function limitProjector(
     const provider = scopeProvider(scope)
     const tuple: Primitive[] = [
       adapter.after(),
+      JSON.stringify(settings.reserveAccounts?.[provider]),
+      JSON.stringify(settings.confirmedAccountStops?.[provider]),
       settings.automaticAccountSwitchStrategy === 'fixed'
     ]
     let next = Infinity

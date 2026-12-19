@@ -146,6 +146,7 @@ function handleRuntimeClientEventResponse(
         message.keys.includes('automaticAccountWeeklyPercent') ||
         message.keys.includes('automaticAccountReturn') ||
         message.keys.includes('automaticAccountSwitchStrategy') ||
+        message.keys.includes('reserveAccounts') ||
         message.keys.includes('pausedAccounts'))
     ) {
       automaticAccountSwitchChanged.emit(toRuntimeExecutionHostId(environmentId))

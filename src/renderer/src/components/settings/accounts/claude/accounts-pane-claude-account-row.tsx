@@ -71,6 +71,10 @@ export function renderClaudeAccountRow(
   const isRenaming = renamingAccountKeys.has(`claude:${account.id}`)
   const accountRuntimeView = getProviderAccountRuntime(account)
   const pauseControl = accountRuntimeView.runtime === 'host' ? model.pausedAccounts : undefined
+  const reserve =
+    accountRuntimeView.runtime === 'host'
+      ? model.reserveControl?.('claude', account, isBusy)
+      : undefined
   const isPaused = pauseControl?.isPaused('claude', account.id) === true
   const accountLabel = getManagedAccountPrimaryLabel(account)
   const clearRenameTarget = (): void =>
@@ -235,6 +239,7 @@ export function renderClaudeAccountRow(
         ) : undefined
       }
       active={isActive}
+      reserved={reserve?.reserved}
       paused={isPaused}
       editing={isEditing}
       renaming={isRenaming}
@@ -331,6 +336,7 @@ export function renderClaudeAccountRow(
                   }
                 : undefined
             }
+            reserve={reserve}
             pause={
               pauseControl
                 ? {

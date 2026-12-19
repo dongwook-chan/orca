@@ -1,3 +1,4 @@
+import { ReserveAccountsSchema, type ReserveAccounts, type QuotaStops } from './reserve-accounts'
 import * as z from 'zod'
 import type { GlobalSettings } from './global-settings-types'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
@@ -36,14 +37,13 @@ const SwitchStrategySchema = lazyZodSchema(() => z.enum(['rotation', 'fixed']))
 export type AutomaticAccountSwitchStrategy = z.output<typeof SwitchStrategySchema>
 export { AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS }
 export type AutomaticAccountSwitchProvider = (typeof AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS)[number]
-export type AccountCooldowns = Partial<
-  Record<AutomaticAccountSwitchProvider, Record<string, number>>
->
-export type AutomaticAccountSwitchHandledCuts = Partial<
-  Record<AutomaticAccountSwitchProvider, string[]>
->
-export type AutomaticAccountSwitchFloors = Partial<Record<AutomaticAccountSwitchProvider, number>>
+type ByProvider<T> = Partial<Record<AutomaticAccountSwitchProvider, T>>
+export type AccountCooldowns = ByProvider<Record<string, number>>
+export type AutomaticAccountSwitchHandledCuts = ByProvider<string[]>
+export type AutomaticAccountSwitchFloors = ByProvider<number>
 export type AutomaticAccountSwitchSettings = {
+  reserveAccounts?: ReserveAccounts
+  confirmedAccountStops?: QuotaStops
   automaticAccountFiveHourPercent?: number | null
   automaticAccountWeeklyPercent?: number | null
   proactiveSwitchFloors?: Partial<Record<'claude' | 'codex', number>>
@@ -144,6 +144,7 @@ const HostOwnedSettingsSchema = z.object({
   automaticAccountFiveHourPercent: UsageThresholdSchema,
   automaticAccountWeeklyPercent: UsageThresholdSchema,
   automaticAccountReturn: z.boolean(),
+  reserveAccounts: ReserveAccountsSchema,
   pausedAccounts: PausedAccountsSchema,
   deleteChatHistoryWithWorkspace: z.boolean(),
   deleteOrcaChatsWithWorkspace: z.boolean(),
@@ -195,6 +196,7 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
   automaticAccountFiveHourPercent: null,
   automaticAccountWeeklyPercent: null,
   automaticAccountReturn: false,
+  reserveAccounts: {},
   pausedAccounts: {},
   deleteChatHistoryWithWorkspace: false,
   deleteOrcaChatsWithWorkspace: false,

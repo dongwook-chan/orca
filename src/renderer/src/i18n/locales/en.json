@@ -28221,6 +28221,7 @@
       "googleCode": "Enter the code from Google"
     },
     "automaticSwitchReason": {
+      "reserveHeld": "Orca kept {{agent}} reserves on hold because it could not confirm that all regular accounts reached their limits.",
       "noOtherAccount": "{{agent}} is out of usage. You only have one {{agent}} account saved, so there's nothing to switch to.",
       "allCoolingDown": "All saved {{agent}} accounts are out of usage. This chat will continue once one resets.",
       "allCoolingDownModel": "All saved {{agent}} accounts are out of {{model}} usage. This chat will continue once one resets.",
@@ -28549,6 +28550,12 @@
       "resultsStatus": "{{value0}} of {{value1}} accounts"
     },
     "earlyUsage": "5-hour weekly usage threshold",
+    "reserve": {
+      "badge": "Reserve",
+      "set": "Keep in reserve",
+      "clear": "Use as a regular account",
+      "help": "Use the account menu to set a reserve. Orca switches to it only when all regular accounts reach their limits."
+    },
     "automaticSwitch": {
       "off": "Off",
       "fiveHour": "Switch at 5-hour usage",

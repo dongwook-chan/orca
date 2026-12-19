@@ -1,3 +1,4 @@
+import { mergeReserves } from './reserve-accounts-update'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import {
   AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS,
@@ -39,6 +40,55 @@ export function applyAutomaticAccountSwitchSettingsUpdate(
       delete updates[key]
     }
   }
+  if (
+    'reserveAccounts' in updates ||
+    updates.claudeManagedAccounts ||
+    updates.codexManagedAccounts
+  ) {
+    const next = mergeReserves(
+      current.reserveAccounts,
+      updates.reserveAccounts,
+      { ...current, ...updates },
+      current
+    )
+    if (AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS.some((p) => next[p] !== current.reserveAccounts?.[p])) {
+      updates.reserveAccounts = next
+    } else {
+      delete updates.reserveAccounts
+    }
+  }
+  if (current.confirmedAccountStops && !('confirmedAccountStops' in updates)) {
+    for (const provider of AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS) {
+      const key =
+        provider === 'claude' || provider === 'codex' ? MANAGED_ROSTER_KEYS[provider] : undefined
+      const roster = key && updates[key]
+      const stops = current.confirmedAccountStops[provider]
+      if (!stops) {
+        continue
+      }
+      const changed =
+        updates.reserveAccounts &&
+        updates.reserveAccounts[provider] !== current.reserveAccounts?.[provider]
+      const kept = changed
+        ? []
+        : roster && key
+          ? stops.filter((stop) => {
+              const account = roster.find((a) => a.id === stop.id)
+              return (
+                account?.createdAt === stop.createdAt &&
+                sameAccountLogin(
+                  current[key]?.find((a) => a.id === stop.id),
+                  account
+                )
+              )
+            })
+          : stops
+      if (kept.length !== stops.length) {
+        updates.confirmedAccountStops ??= { ...current.confirmedAccountStops }
+        updates.confirmedAccountStops[provider] = kept
+      }
+    }
+  }
   const pending = current.pendingAccountReturns
   if (pending && !('pendingAccountReturns' in updates)) {
     const disabled =
@@ -69,6 +119,8 @@ export function applyAutomaticAccountSwitchSettingsUpdate(
         )
       if (
         disabled ||
+        (updates.reserveAccounts &&
+          updates.reserveAccounts[provider] !== current.reserveAccounts?.[provider]) ||
         reordered ||
         replaced ||
         (floor !== undefined && floor !== current.automaticAccountSwitchFloors?.[provider])

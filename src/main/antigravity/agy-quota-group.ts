@@ -184,6 +184,7 @@ export function readAgySwitchBackups(
   return {
     selectedAccountId: vault.selectedAccountId,
     selected: source,
+    accounts: vault.accounts,
     accountCount: vault.accounts.length,
     accountIds: new Set(vault.accounts.map((account) => account.id)),
     backups,

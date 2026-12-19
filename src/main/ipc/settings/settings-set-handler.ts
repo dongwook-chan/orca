@@ -48,6 +48,7 @@ export async function handleSettingsSet(
   delete sanitizedArgs.allowedUncHosts
   // Cooldowns, handled cut identities and floors are written only by the host's account operations.
   delete sanitizedArgs.proactiveSwitchFloors
+  delete sanitizedArgs.confirmedAccountStops
   delete sanitizedArgs.pendingAccountReturns
   delete sanitizedArgs.accountCooldowns
   delete sanitizedArgs.accountFallbackCooldowns

@@ -16,13 +16,17 @@ import {
   ACCOUNTS_MINIMAX_SECTION_ID,
   getAccountsMiniMaxSearchEntries
 } from './accounts-minimax-search'
-import { getRunningSessionSwitchSearchEntries } from './running-session-switch-search'
+import {
+  getAutomaticSwitchSearchEntry,
+  getRunningSessionSwitchSearchEntries
+} from './running-session-switch-search'
 import {
   ACCOUNTS_ZCODE_SECTION_ID,
   getAccountsZcodePlanSearchEntries
 } from './accounts-zcode-plan-search'
 
 export {
+  getAutomaticSwitchSearchEntry,
   getAccountsDeepSeekSearchEntries,
   getAccountsMiniMaxSearchEntries,
   getAccountsZcodePlanSearchEntries
@@ -38,17 +42,6 @@ export const ACCOUNTS_SECTION_IDS = {
   copilot: ACCOUNTS_COPILOT_SECTION_ID,
   deepseek: ACCOUNTS_DEEPSEEK_SECTION_ID
 } as const
-
-export const getAutomaticSwitchSearchEntry = createLocalizedCatalog(() => ({
-  title: translate('accounts.automaticSwitch.title', 'Switch accounts automatically'),
-  keywords: [
-    translate('accounts.earlyUsage', '5-hour weekly usage threshold'),
-    translate('accounts.automaticSwitch.return', 'Return to a higher-priority account'),
-    translate('accounts.automaticSwitch.strategy', 'Switching order'),
-    translate('accounts.automaticSwitch.rotation', 'Rotate in order'),
-    translate('accounts.automaticSwitch.fixed', 'Fixed priority')
-  ]
-}))
 
 export const getAccountsLocationSearchEntries = createLocalizedCatalog(() => [
   {

@@ -1,3 +1,4 @@
+import { regularFirst, isReserve } from '../../shared/settings/reserve-accounts'
 import type { AutomaticAccountSwitchCut } from '../providers/accounts/automatic-switch-adapter'
 import { accountSwitchCandidates } from '../../shared/agent-accounts/next-account-in-order'
 import { randomUUID } from 'node:crypto'
@@ -39,12 +40,13 @@ export async function returnProfileForLaunch(
       return
     }
     const now = deps.now()
-    for (const account of state.accounts) {
+    for (const account of regularFirst(settings, provider, state.accounts)) {
       if (account.id === state.activeAccountId) {
         break
       }
       const source = pending.sources.find((s) => s.id === account.id)
       if (
+        isReserve(settings, provider, account) ||
         !source ||
         source.since <= floor ||
         paused.has(account.id) ||
@@ -100,7 +102,7 @@ export async function returnProfileForLaunch(
       accountReturnAfterMove(
         latest,
         provider,
-        selected.accounts,
+        regularFirst(latest, provider, selected.accounts),
         pending.activeId,
         target,
         undefined,
@@ -142,6 +144,7 @@ export async function hopProfileAfterSignOut(
     settings.automaticAccountSwitchStrategy
   ).find(
     (account) =>
+      !isReserve(settings, provider, account) &&
       !paused.has(account.id) &&
       account.signedOutAt === undefined &&
       !((cooldowns[account.id] ?? 0) > now) &&
@@ -163,6 +166,8 @@ export async function hopProfileAfterSignOut(
       (active, live) => {
         applied =
           current() &&
+          (!settings.reserveAccounts?.[provider]?.length ||
+            JSON.stringify(live.accounts) === JSON.stringify(state.accounts)) &&
           (!selectionId || live.automaticSelectionId === state.automaticSelectionId) &&
           active === from.to &&
           sameAutomaticSwitchSettings(provider, settings, deps.settings())
@@ -177,7 +182,7 @@ export async function hopProfileAfterSignOut(
       accountReturnAfterMove(
         deps.settings(),
         provider,
-        state.accounts,
+        regularFirst(settings, provider, state.accounts),
         from.to,
         next.id,
         undefined,

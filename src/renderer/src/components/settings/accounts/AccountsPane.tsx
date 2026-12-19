@@ -40,7 +40,7 @@ import { renderCodexAccountsSection } from './codex/accounts-pane-codex-section'
 import { renderGeminiAccountsSection } from './providers/accounts-pane-gemini-section'
 import { renderOpenCodeAccountsSection } from './providers/accounts-pane-opencode-section'
 import { useUsageHostSettings } from './usage/use-usage-host-settings'
-import { ManagedDataAccountsSection } from './providers/ManagedDataAccountsSection'
+import { renderManagedDataSection } from './providers/ManagedDataAccountsSection'
 import { renderAccountsRemovalDialogs } from './accounts-pane-removal-dialogs'
 import { useAccountsPaneOrder } from './accounts-pane-order'
 import { useProviderSummaryUsage } from './use-provider-summary-usage'
@@ -228,18 +228,22 @@ export function AccountsPane({
       fetchSettings: appStoreActions.fetchSettings,
       recordFeatureInteraction
     })
+  const managedData = {
+    reserveControl: automaticSwitching?.reserveControl,
+    pausedAccounts: automaticSwitching?.pausedAccounts,
+    accountOwner,
+    searchQuery
+  }
   const baseModel: AccountsPaneSectionModel = {
     settings,
     accountOrder: accountOrder && {
       ...accountOrder,
       save: automaticSwitching?.enabled ? accountOrder.save : undefined
     },
-    pausedAccounts: automaticSwitching?.pausedAccounts,
-    accountOwner,
+    ...managedData,
     updateSettings,
     updateSettingsOrThrow,
     onAccountLocationChange,
-    searchQuery,
     recordFeatureInteraction,
     wslSupportedPlatform,
     wslAvailable,
@@ -300,10 +304,8 @@ export function AccountsPane({
     roster
   })
   const model: AccountsPaneSectionModel = { ...baseModel, usageActions }
-  const managedData = { target: accountOwner, pausedAccounts: model.pausedAccounts }
   // A desktop reads Grok/Cursor/Copilot from its own files; the web client gets its server's meter.
   const readsOwnerLocalAccounts = !isRemoteAccountScope || isWebClientLocation()
-  const managedDataShown = !searchQuery || /opencode|devin|account/i.test(searchQuery)
   const matches = (entries: ReturnType<typeof getAccountsLocationSearchEntries>): boolean =>
     matchesSettingsSearch(searchQuery, entries)
   const localSection = (
@@ -329,6 +331,7 @@ export function AccountsPane({
           owner={accountOwner}
           accountSwitchingEnabled={accountOrder !== undefined}
           reorderEnabled={automaticSwitching?.enabled === true}
+          reserveControl={accountRuntime.runtime === 'host' ? model.reserveControl : undefined}
           pausedAccounts={automaticSwitching?.pausedAccounts}
           target={{ runtime: accountRuntime.runtime, wslDistro: accountRuntime.wslDistro }}
           label={accountRuntimeSentenceLabel}
@@ -360,13 +363,9 @@ export function AccountsPane({
         />
       ) : null
     ) : null,
-    managedDataShown ? (
-      <ManagedDataAccountsSection key="opencode" provider="opencode" {...managedData} />
-    ) : null,
+    renderManagedDataSection(managedData, 'opencode', accountOwnerKey),
     matches(getAccountsOpencodeSearchEntries()) ? renderOpenCodeAccountsSection(model, t) : null,
-    managedDataShown ? (
-      <ManagedDataAccountsSection key="devin" provider="devin" {...managedData} />
-    ) : null,
+    renderManagedDataSection(managedData, 'devin', accountOwnerKey),
     ...renderAccountsUsageSections({
       searchQuery,
       accountOwnerKey,

@@ -117,6 +117,10 @@ export function renderCodexAccountRow(
   const isReauthing = codexAction === `reauth:${account.id}`
   const isRemoving = codexAction === `remove:${account.id}`
   const isBusy = codexAction !== 'idle' || accountRuntimeUnavailable
+  const reserve =
+    accountRuntimeView.runtime === 'host'
+      ? model.reserveControl?.('codex', account, isBusy)
+      : undefined
   const clearRenameTarget = (): void =>
     setRenameTarget((current) =>
       current?.provider === 'codex' && current.id === account.id ? null : current
@@ -208,6 +212,7 @@ export function renderCodexAccountRow(
         ) : undefined
       }
       active={isActive}
+      reserved={reserve?.reserved}
       paused={isPaused}
       editing={isEditing}
       renaming={isRenaming}
@@ -291,6 +296,7 @@ export function renderCodexAccountRow(
                     onSignInAgain: () => void reauthenticate()
                   }
             }
+            reserve={reserve}
             pause={
               pauseControl
                 ? {

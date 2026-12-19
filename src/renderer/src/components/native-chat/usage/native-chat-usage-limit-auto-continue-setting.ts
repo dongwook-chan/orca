@@ -1,3 +1,5 @@
+import { previewSwitchExclusions } from '../../../../../shared/agent-accounts/reserve-preview'
+import type { NativeChatUsageLimitCut } from '../../../../../shared/native-chat/transcript/continuation/native-chat-usage-limit-cut'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
@@ -73,8 +75,12 @@ function readLocalClaudeSwitchableEvidence(
 /** Whether another saved account can take over on this host. */
 export function useLocalSwitchableAccountEvidence({
   enabled,
+  stop,
+  model,
   provider
 }: {
+  stop?: NativeChatUsageLimitCut | null
+  model?: string
   enabled: boolean
   provider: AutomaticAccountSwitchProvider | null
 }): boolean {
@@ -84,8 +90,23 @@ export function useLocalSwitchableAccountEvidence({
   const codex = useAppStoreKey('settings', (settings) =>
     enabled && provider === 'codex' ? settings?.codexManagedAccounts : undefined
   )
+  const reserves = useAppStoreKey('settings', (s) =>
+    enabled && provider ? s?.reserveAccounts?.[provider] : undefined
+  )
+  const stops = useAppStoreKey('settings', (s) =>
+    enabled && provider ? s?.confirmedAccountStops?.[provider] : undefined
+  )
+  const cooldowns = useAppStoreKey('settings', (s) =>
+    enabled && provider ? s?.accountCooldowns?.[provider] : undefined
+  )
+  const fallback = useAppStoreKey('settings', (s) =>
+    enabled && provider ? s?.accountFallbackCooldowns?.[provider] : undefined
+  )
+  const floor = useAppStoreKey('settings', (s) =>
+    enabled && provider ? s?.automaticAccountSwitchFloors?.[provider] : undefined
+  )
   const rates = useAppStoreKey('rateLimits', (rateLimits) =>
-    enabled && provider === 'antigravity' ? rateLimits : null
+    enabled && (provider === 'antigravity' || reserves?.length) ? rateLimits : null
   )
   const paused = useAppStoreKey('settings', (settings) =>
     enabled && provider ? settings?.pausedAccounts?.[provider] : undefined
@@ -137,6 +158,32 @@ export function useLocalSwitchableAccountEvidence({
     return false
   }
   const pausedIds = readPausedAccountIds({ pausedAccounts: { [provider]: paused } }, provider)
+  if (reserves?.length && !rates) {
+    for (const { id } of reserves) {
+      pausedIds.add(id)
+    }
+  }
+  if (reserves?.length && rates) {
+    const settings = {
+      automaticAccountSwitching: true,
+      automaticAccountSwitchFloors: { [provider]: floor },
+      confirmedAccountStops: { [provider]: stops },
+      reserveAccounts: { [provider]: reserves },
+      accountCooldowns: { [provider]: cooldowns },
+      accountFallbackCooldowns: { [provider]: fallback }
+    }
+    for (const id of previewSwitchExclusions(
+      provider,
+      settings,
+      claude ?? codex ?? [],
+      activeId,
+      rates,
+      stop,
+      model
+    )) {
+      pausedIds.add(id)
+    }
+  }
   if (provider === 'antigravity') {
     const accounts = rates?.antigravityAccounts ?? []
     return (

@@ -19,6 +19,13 @@ import type { LocalAccountRuntime } from '../../../lib/provider-accounts/account
 import type { AutomaticAccountSwitchProvider } from '../../../../../shared/settings/host-owned-settings'
 import type { AccountsPaneOrder } from './accounts-pane-order'
 
+export type ReserveAction = { reserved: boolean; disabled: boolean; onToggle: () => void }
+export type ReserveControl = (
+  provider: AutomaticAccountSwitchProvider,
+  account: { id: string; createdAt: number },
+  busy: boolean
+) => ReserveAction
+
 export type AccountsPanePaused = {
   isPaused: (provider: AutomaticAccountSwitchProvider, id: string) => boolean
   toggle: (provider: AutomaticAccountSwitchProvider, id: string) => void
@@ -116,6 +123,7 @@ export type ClaudeAccountActionRunner = (
 export type AccountsPaneSectionModel = {
   settings: GlobalSettings
   accountOrder?: AccountsPaneOrder
+  reserveControl?: ReserveControl
   pausedAccounts?: AccountsPanePaused
   /** Host whose accounts the pane lists and mutates. */
   accountOwner: RuntimeClientTarget

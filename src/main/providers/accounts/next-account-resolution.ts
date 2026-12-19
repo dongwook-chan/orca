@@ -1,3 +1,4 @@
+import { isReserve } from '../../../shared/settings/reserve-accounts'
 import { join } from 'node:path'
 import * as order from '../../../shared/agent-accounts/next-account-in-order'
 import * as codec from '../../../shared/agent-accounts/account-cooldown-codec'
@@ -41,6 +42,7 @@ export type AccountCandidateSettings = Partial<
     | 'codexManagedAccounts'
     | 'providerAccountOrder'
     | 'automaticAccountSwitchStrategy'
+    | 'reserveAccounts'
     | 'pausedAccounts'
     | 'managedAccountDisplayNames'
     | 'accountFallbackCooldowns'
@@ -128,6 +130,7 @@ export async function resolveNextHostAccount(input: {
   launchEnv: NodeJS.ProcessEnv
   activeAccount: { id: string | null; home: string; coveredBySystemDefault?: boolean }
   affectedChats: readonly RecoveryHistorySubject[]
+  useReserves?: boolean
   recoveredIds?: ReadonlySet<string>
   skipHistoryCheck?: boolean
   now: number
@@ -214,7 +217,13 @@ export async function resolveNextHostAccount(input: {
     }
   }
 
+  let heldReserve = false
   for (const account of candidates) {
+    const reserve = isReserve(settings, provider, account)
+    if (reserve !== (input.useReserves === true && !input.recoveredIds)) {
+      heldReserve ||= reserve
+      continue
+    }
     input.assertCurrent?.()
     if (input.recoveredIds && !input.recoveredIds.has(account.id)) {
       continue
@@ -239,7 +248,7 @@ export async function resolveNextHostAccount(input: {
             covered: false
           }
         : await readClaudeLogin?.(account)
-    if (!login || (input.recoveredIds && login.covered)) {
+    if (!login || ((input.recoveredIds || input.useReserves) && login.covered)) {
       skip(account, 'notSignedIn')
       continue
     }
@@ -282,7 +291,7 @@ export async function resolveNextHostAccount(input: {
     }
   }
   return {
-    reason: pickAutomaticSwitchSkipReason(flags),
+    reason: heldReserve ? 'reserve-held' : pickAutomaticSwitchSkipReason(flags),
     ...(skipped.length ? { skipped } : {})
   }
 }

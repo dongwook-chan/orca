@@ -33,7 +33,6 @@ import {
   SWITCH_BOUNDED_TIMEOUT,
   SWITCH_LOCAL_OP_TIMEOUT_MS
 } from './automatic-switch-onward'
-import { recordHandledSwitchCuts } from './automatic-switch-reason'
 
 type Runtime = Parameters<typeof applyAntigravityAccountSelection>[0]
 
@@ -106,39 +105,13 @@ export function collectAgyGroupResets(
 }
 
 // Keep a live service's overflow stops from rotating the durable FIFO on every sweep.
-const stoppedByService = new WeakMap<AntigravityAccountService, Set<string>>()
-export function agyStopped(service: AntigravityAccountService, id: string) {
-  return stoppedByService.get(service)?.has(id) === true
-}
-
-export async function recordAgySwitchOnlyStops(
-  ids: string[],
-  source: string,
-  deadlineAt: number,
-  service: AntigravityAccountService,
-  deps: Parameters<typeof commitAgySwitchSelection>[0]['deps']
-) {
-  const updates = quotaCuts.agyWalkBatch(ids, source, true)
-  deps.saveState(recordHandledSwitchCuts(deps.settings(), 'antigravity', updates))
-  const saved = deps.settings()
-  const stopped = stoppedByService.get(service) ?? new Set<string>()
-  stoppedByService.set(service, stopped)
-  for (const id of ids) {
-    stopped.add(id)
-    if (stopped.size > 1024) {
-      stopped.delete(stopped.values().next().value!)
-    }
-  }
-  await boundedSwitchAwait(deps.flushState(), deadlineAt, deps.now).catch(() => {})
-  return saved
-}
-
 export function commitAgySwitchSelection(args: {
   trigger: AutomaticAccountSwitchCut
   cutId: string
   source: string
   group: AgyQuotaGroup
   candidate: { accountId: string; label: string }
+  reserveRoster?: readonly StoredAntigravityAccount[]
   chosen: { account: StoredAntigravityAccount; parsed: AntigravityNativeCredential } | undefined
   resetAt: number
   cooldownResetAt: number
@@ -195,7 +168,24 @@ export function commitAgySwitchSelection(args: {
         { target: hostTarget, accountId: candidate.accountId, movesRunningSessions: true },
         {
           source,
-          prepare: async () => {
+          prepare: async (accounts) => {
+            if (
+              args.reserveRoster &&
+              (accounts.length !== args.reserveRoster.length ||
+                accounts.some((account, i) => {
+                  const before = args.reserveRoster?.[i]
+                  return (
+                    !before ||
+                    before.id !== account.id ||
+                    before.createdAt !== account.createdAt ||
+                    before.updatedAt !== account.updatedAt ||
+                    before.signedOutAt !== account.signedOutAt ||
+                    JSON.stringify(before.usage) !== JSON.stringify(account.usage)
+                  )
+                }))
+            ) {
+              return undefined
+            }
             const at = deps.now()
             beforeState = deps.settings()
             const r = readHandledSwitchRoot(

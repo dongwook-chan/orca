@@ -201,6 +201,49 @@ describe('provider account order', () => {
     expect(afterOptOut.hostSettingWrites).not.toContain('experimentalAccountSwitching')
   })
 
+  it('merges reserve edits by account and rejects old generations after reopening', async () => {
+    const a = claude('a')
+    const b = claude('b')
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { claudeManagedAccounts: [a, b], codexManagedAccounts: [codex('a')] }
+    })
+    const store = createStore()
+    const row = { id: 'a', createdAt: 1, reserve: true }
+    const other = { ...row, id: 'b' }
+    expect(hostAcceptsSettingWrite({ automaticAccountSwitching: true }, 'reserveAccounts')).toBe(
+      false
+    )
+    expect(SettingsUpdate.safeParse({ confirmedAccountStops: {} }).success).toBe(false)
+    for (const raw of [
+      { unknown: [row] },
+      { codex: [row, row] },
+      { devin: [{ ...row, reserve: 'false' }] },
+      { claude: [{ ...row, id: ' ' }] }
+    ]) {
+      expect(SettingsUpdate.safeParse({ reserveAccounts: raw }).success).toBe(false)
+    }
+    for (const reserveAccounts of [{ claude: [row] }, { codex: [row] }, { claude: [other] }]) {
+      store.updateSettings({
+        reserveAccounts: SettingsUpdate.parse({ reserveAccounts }).reserveAccounts
+      })
+    }
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    reopened.updateSettings({ reserveAccounts: { claude: [{ ...row, createdAt: 999 }] } })
+    expect(projectHostOwnedSettings(reopened.getSettings()).reserveAccounts).toEqual({
+      claude: [row, other],
+      codex: [row]
+    })
+    reopened.updateSettings({ claudeManagedAccounts: [b] })
+    reopened.updateSettings({ claudeManagedAccounts: [{ ...a, createdAt: 2 }, b] })
+    reopened.updateSettings({ reserveAccounts: { claude: [row] } })
+    expect(reopened.getSettings().reserveAccounts).toEqual({ claude: [other], codex: [row] })
+    reopened.updateSettings({ reserveAccounts: { claude: [{ ...other, reserve: false }] } })
+    expect(reopened.getSettings().reserveAccounts).toEqual({ codex: [row] })
+  })
+
   it('validates and independently clears early thresholds without reviving a displaced login', async () => {
     writeDataFile({
       schemaVersion: 1,

@@ -177,6 +177,7 @@ it('withholds skill publishing on a host with no skill service', async () => {
 })
 
 it.each([
+  { patch: { reserveAccounts: { devin: [{ id: 'd1', createdAt: 1, reserve: true }] } } },
   { patch: { pausedAccounts: { claude: ['c1'] } } },
   { patch: { automaticAccountFiveHourPercent: 86 } },
   { patch: { automaticAccountWeeklyPercent: 71 } },

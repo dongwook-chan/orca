@@ -1,3 +1,9 @@
+import {
+  afterRecovery,
+  managedEvidence,
+  type Stop
+} from '../../../../shared/agent-accounts/reserve-evidence'
+import { getObservedAccountUsage } from '../../../../shared/agent-usage/rate-limits/account-usage-observations'
 import type { OrderedAccountProvider as MP } from '../../../../shared/agent-accounts/provider-account-order'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
@@ -17,7 +23,16 @@ import type { AutomaticAccountSwitchProvider } from '../../../../shared/settings
 import { CLAUDE_NON_SUBSCRIPTION_ENV } from '../../../claude/structured/lifecycle/claude-structured-acquisition-message'
 import type { RateLimitService } from '../../../rate-limits/service/rate-limit-service'
 import type { StructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-host'
-type Cooldowns = Partial<Pick<GlobalSettings, 'accountCooldowns' | 'accountFallbackCooldowns'>>
+type Cooldowns = Partial<
+  Pick<
+    GlobalSettings,
+    | 'accountCooldowns'
+    | 'accountFallbackCooldowns'
+    | 'confirmedAccountStops'
+    | 'claudeManagedAccounts'
+    | 'codexManagedAccounts'
+  >
+>
 type UsageReader = Pick<RateLimitService, 'cachedAccountUsage'> &
   Partial<Pick<RateLimitService, 'onUsageRevision'>>
 export type AccountRecoveryOptions = {
@@ -76,6 +91,17 @@ export function createHostAccountRecovery(
     } satisfies AccountRecoveryOptions
   }
 }
+function recoveredStops(s: Cooldowns, p: MP, read: (stop: Stop) => number | undefined) {
+  const stops = s.confirmedAccountStops?.[p]
+  if (!stops?.length) {
+    return
+  }
+  const next = afterRecovery(stops, (stop) => ('at' in stop ? read(stop) : undefined))
+  return next === stops
+    ? undefined
+    : { confirmedAccountStops: { ...s.confirmedAccountStops, [p]: next } }
+}
+
 export function createAccountRecoveryDeps(
   settings: () => Cooldowns,
   rateLimits: () => UsageReader | null,
@@ -85,13 +111,33 @@ export function createAccountRecoveryDeps(
   const sweep = (s: UsageReader) => {
     for (const p of ['claude', 'codex'] as const) {
       const st = settings()
-      const patch =
-        hasActiveFallbackCooldown(st, p, Date.now()) &&
-        clearFallbackCooldownsAfterReadings(st, p, s.cachedAccountUsage(p, true), (k, at) =>
-          options?.noteRecovered?.(p, k, at)
-        )
-      if (patch) {
-        updateSettings?.(patch)
+      const now = Date.now()
+      const fallback = hasActiveFallbackCooldown(st, p, now)
+      if (!fallback && !st.confirmedAccountStops?.[p]?.some((stop) => 'at' in stop)) {
+        continue
+      }
+      const obs = s.cachedAccountUsage(p, true)
+      const patch = fallback
+        ? clearFallbackCooldownsAfterReadings(st, p, obs, (k, at) =>
+            options?.noteRecovered?.(p, k, at)
+          )
+        : undefined
+      const roster = p === 'claude' ? st.claudeManagedAccounts : st.codexManagedAccounts
+      const recovered = recoveredStops(st, p, (stop) => {
+        const account = roster?.find((a) => a.id === stop.id && a.createdAt === stop.createdAt)
+        if (!account) {
+          return
+        }
+        const reading = getObservedAccountUsage(obs, {
+          accountId: stop.id,
+          runtime: 'host',
+          wslDistro: null
+        })
+        const evidence = managedEvidence(p, stop.scope, account, reading, now)
+        return evidence.recovered ? evidence.updatedAt : undefined
+      })
+      if (patch || recovered) {
+        updateSettings?.({ ...patch, ...recovered })
       }
     }
   }
@@ -125,9 +171,17 @@ export function createAccountRecoveryDeps(
           for (const k of tk === key ? [key, ck] : [key, tk, ck]) {
             options?.noteRecovered?.(p, k, at)
           }
-          const patch = clearFallbackCooldownAfterSuccess(settings(), p, tk, at)
-          if (patch) {
-            updateSettings?.(patch)
+          const st = settings()
+          const patch = clearFallbackCooldownAfterSuccess(st, p, tk, at)
+          const scope = p === 'codex' ? 'all' : mb === 'c.fableWeekly' ? 'fable' : 'ordinary'
+          const recovered =
+            acc?.route === 'managed'
+              ? recoveredStops(st, p, (stop) =>
+                  stop.id === key && stop.scope === scope && at >= stop.createdAt ? at : undefined
+                )
+              : undefined
+          if (patch || recovered) {
+            updateSettings?.({ ...patch, ...recovered })
           }
         }
       } catch (error) {

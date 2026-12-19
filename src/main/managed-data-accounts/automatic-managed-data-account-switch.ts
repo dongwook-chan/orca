@@ -1,3 +1,5 @@
+import { regularFirst } from '../../shared/settings/reserve-accounts'
+import { profileSwitchCandidates } from './profile-switch-candidates'
 import { randomUUID } from 'node:crypto'
 import {
   accountReturnAfterMove,
@@ -8,18 +10,13 @@ import {
   returnProfileForLaunch,
   profileReturnSource
 } from './profile-account-return'
-import { accountSwitchCandidates } from '../../shared/agent-accounts/next-account-in-order'
-import type {
-  ManagedDataAccountProvider,
-  ManagedDataAccountSummary
-} from '../../shared/agent-accounts/managed-account-types'
+import type { ManagedDataAccountProvider } from '../../shared/agent-accounts/managed-account-types'
 import {
   automaticAccountSwitchAfter,
   cutCooldownResetAt,
   nextAutomaticAccountSwitchState,
   readAutomaticAccountSwitchHandledCuts
 } from '../../shared/settings/host-owned-settings'
-import { readPausedAccountIds } from '../../shared/settings/paused-accounts'
 import { automaticSwitchCutIdentity } from '../providers/accounts/automatic-account-switch'
 import type {
   AutomaticAccountSwitchCut,
@@ -162,51 +159,24 @@ export function createManagedDataSwitchAdapter(
       for (const [profile, until] of Object.entries(limits)) {
         cooldowns[profile] = Math.max(cooldowns[profile] ?? 0, until)
       }
-      const paused = readPausedAccountIds(settings, provider)
-      const seen = { coolingDown: false, paused: false, notSignedIn: false }
-      // Every saved profile is a destination unless paused, known signed out or cooling down.
-      const firstUsable = (accounts: readonly ManagedDataAccountSummary[]) =>
-        accounts.find((account) => {
-          const verdict = paused.has(account.id)
-            ? 'paused'
-            : account.signedOutAt !== undefined
-              ? 'notSignedIn'
-              : (cooldowns[account.id] ?? 0) > now
-                ? 'coolingDown'
-                : undefined
-          if (verdict) {
-            seen[verdict] = true
-          }
-          return !verdict
-        })
-      const candidates = accountSwitchCandidates(
-        state.accounts,
-        active.id,
-        settings.automaticAccountSwitchStrategy
+      const chosen = profileSwitchCandidates(
+        provider,
+        state,
+        active,
+        onActive,
+        cooldowns,
+        now,
+        deps
       )
-      // The first limited chat that another profile can take picks the next profile.
-      let trigger: AutomaticAccountSwitchCut | undefined
-      let next: ManagedDataAccountSummary | undefined
-      let integration: string | undefined
-      for (const cut of onActive) {
-        integration = modelIntegration(provider, cut.record?.options?.model)
-        // A model login that isn't one of the profile's saved integrations isn't the profile's.
-        if (integration && !active.integrations.includes(integration)) {
-          continue
-        }
-        next = firstUsable(
-          candidates.filter((account) => !integration || account.integrations.includes(integration))
-        )
-        if (next) {
-          trigger = cut
-          break
-        }
-      }
+      const { trigger, next, integration, stillAllowed, heldReserve, seen } = chosen
+      settings = chosen.settings
       if (!trigger || !next) {
         recordStays()
-        const reason = Object.values(seen).some(Boolean)
-          ? pickAutomaticSwitchSkipReason(seen)
-          : undefined
+        const reason = heldReserve
+          ? ('reserve-held' as const)
+          : Object.values(seen).some(Boolean)
+            ? pickAutomaticSwitchSkipReason(seen)
+            : undefined
         // With no other profile at all, nothing changes for these chats.
         return reason
           ? { reasons: [...onActive, ...stays].map((cut) => ({ cut, reason })) }
@@ -222,6 +192,7 @@ export function createManagedDataSwitchAdapter(
       const moved = await commitAtCut(triggerCut, async () => {
         const stillWanted = () =>
           isCurrent(triggerCut) &&
+          stillAllowed(deps.now()) &&
           cutCooldownResetAt(triggerCut.cut, deps.now()) > deps.now() &&
           sameAutomaticSwitchSettings(provider, settings, deps.settings())
         if (!stillWanted()) {
@@ -238,6 +209,8 @@ export function createManagedDataSwitchAdapter(
             (current, live) => {
               applied =
                 current === active.id &&
+                (!settings.reserveAccounts?.[provider]?.length ||
+                  JSON.stringify(live.accounts) === JSON.stringify(state.accounts)) &&
                 (!selectionId || live.automaticSelectionId === state.automaticSelectionId) &&
                 stillWanted()
               moving = applied
@@ -263,7 +236,7 @@ export function createManagedDataSwitchAdapter(
             ? accountReturnAfterMove(
                 latest,
                 provider,
-                state.accounts,
+                regularFirst(settings, provider, state.accounts),
                 canCarry ? active.id : null,
                 target.id,
                 profileReturnSource(onActive, active.id, now, resetAt, integration),
