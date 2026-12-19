@@ -1,3 +1,4 @@
+import { pruneSubscriptionDates } from '../../../../../shared/settings/subscription-dates'
 import { pruneReserves } from '../../../../../shared/settings/reserve-accounts'
 import { defineMethod, defineStreamingMethod, type RpcContext, notShared } from '../../core'
 import { rpcCallerOperationKey } from '../../callers/rpc-caller-identity'
@@ -105,6 +106,7 @@ const accountsAnswer =
     const state = await (reduced ? withStrictMacOSProbeRunner(run) : run())
     if (target.runtime === 'host' && (mode === 'remove' || state.accounts.length > 0)) {
       pruneReserves(ctx.runtime.requireStore?.(), 'antigravity', state.accounts)
+      pruneSubscriptionDates(ctx.runtime.requireStore?.(), 'antigravity', state.accounts)
       prunePausedAccountsOnStore(ctx.runtime.requireStore?.(), 'antigravity', state.accounts)
     }
     if (mode !== 'read') {

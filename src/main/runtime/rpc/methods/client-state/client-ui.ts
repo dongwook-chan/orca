@@ -1,3 +1,4 @@
+import { checkSubscriptionWrite, desktopAccountFields } from './desktop-account-fields'
 import { normalizeJiraQuickFilterState } from '../../../../../shared/jira/jira-quick-filters'
 import { JiraQuickFilterStateParam } from '../../../../../shared/rpc-contract/jira/jira-quick-filter-params'
 import {
@@ -115,8 +116,9 @@ export const CLIENT_UI_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: null,
-    handler: (_params, { runtime }) => ({
-      settings: runtime.getClientSettings(),
+    handler: (_params, ctx) => ({
+      settings: ctx.runtime.getClientSettings(),
+      ...desktopAccountFields(ctx),
       ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
     })
   }),
@@ -127,6 +129,7 @@ export const CLIENT_UI_METHODS = [
     params: SettingsUpdate,
     handler: async (params, context) => {
       const { runtime, callerScope, clientKind, caller, plugin } = context
+      checkSubscriptionWrite(params, context)
       // A person at a paired desktop app: never the orca CLI (this host's or a pairing's), a phone or a browser.
       if (
         PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS.some((key) => params[key] !== undefined) &&
@@ -165,6 +168,7 @@ export const CLIENT_UI_METHODS = [
       }
       return {
         settings: await runtime.updateClientSettings(params),
+        ...desktopAccountFields(context),
         ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
       }
     }

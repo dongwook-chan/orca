@@ -1,3 +1,4 @@
+import { subscriptionOrder } from '../../shared/settings/subscription-dates'
 import { isReserve } from '../../shared/settings/reserve-accounts'
 import { reserveSelection } from '../providers/accounts/reserve-selection'
 import { accountSwitchCandidates } from '../../shared/agent-accounts/next-account-in-order'
@@ -43,6 +44,11 @@ export function profileSwitchCandidates(
     active.id,
     settings.automaticAccountSwitchStrategy
   )
+  const order =
+    settings.automaticAccountSwitchStrategy === 'subscription-expiry'
+      ? subscriptionOrder(settings.accountSubscriptionDates, provider, state.accounts, now)
+      : undefined
+  const regular = order?.arrange(candidates) ?? candidates
   // The first limited chat that another profile can take picks the next profile.
   let trigger: AutomaticAccountSwitchCut | undefined
   let next: ManagedDataAccountSummary | undefined
@@ -83,9 +89,8 @@ export function profileSwitchCandidates(
       }
     )
     const useReserves = allowed(now)
-    stillAllowed = (time) => !useReserves || allowed(time)
     next = firstUsable(
-      candidates.filter((account) => {
+      (useReserves ? candidates : regular).filter((account) => {
         const reserve = isReserve(settings, provider, account)
         heldReserve ||= reserve && !useReserves
         return (
@@ -94,6 +99,8 @@ export function profileSwitchCandidates(
       })
     )
     if (next) {
+      const deadline = order?.validUntil(next.id) ?? Infinity
+      stillAllowed = useReserves ? allowed : (time) => time < deadline
       trigger = cut
       break
     }

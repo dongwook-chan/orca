@@ -111,6 +111,7 @@ export function commitAgySwitchSelection(args: {
   source: string
   group: AgyQuotaGroup
   candidate: { accountId: string; label: string }
+  subscriptionOrder?: { saved?: readonly string[] }
   reserveRoster?: readonly StoredAntigravityAccount[]
   chosen: { account: StoredAntigravityAccount; parsed: AntigravityNativeCredential } | undefined
   resetAt: number
@@ -168,7 +169,13 @@ export function commitAgySwitchSelection(args: {
         { target: hostTarget, accountId: candidate.accountId, movesRunningSessions: true },
         {
           source,
-          prepare: async (accounts) => {
+          prepare: async (accounts, accountOrder) => {
+            if (
+              args.subscriptionOrder &&
+              JSON.stringify(args.subscriptionOrder.saved) !== JSON.stringify(accountOrder)
+            ) {
+              return undefined
+            }
             if (
               args.reserveRoster &&
               (accounts.length !== args.reserveRoster.length ||

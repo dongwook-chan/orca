@@ -130,6 +130,7 @@ export function AntigravitySavedAccountCard({
     ) : null
   return (
     <AccountCard
+      subscription={reserve?.subscription}
       reserved={reserve?.reserved}
       accountId={account.id}
       orderHandle={orderHandle}

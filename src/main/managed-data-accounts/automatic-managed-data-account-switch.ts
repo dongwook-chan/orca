@@ -209,9 +209,12 @@ export function createManagedDataSwitchAdapter(
             (current, live) => {
               applied =
                 current === active.id &&
-                (!settings.reserveAccounts?.[provider]?.length ||
+                ((!settings.reserveAccounts?.[provider]?.length &&
+                  settings.automaticAccountSwitchStrategy !== 'subscription-expiry') ||
                   JSON.stringify(live.accounts) === JSON.stringify(state.accounts)) &&
-                (!selectionId || live.automaticSelectionId === state.automaticSelectionId) &&
+                ((!selectionId &&
+                  settings.automaticAccountSwitchStrategy !== 'subscription-expiry') ||
+                  live.automaticSelectionId === state.automaticSelectionId) &&
                 stillWanted()
               moving = applied
               return applied

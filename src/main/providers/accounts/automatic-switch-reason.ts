@@ -4,6 +4,7 @@ import type {
 } from '../../../shared/agent-accounts/managed-account-types'
 import {
   automaticAccountSwitchAfter,
+  usesRankedOrder,
   mergeAutomaticAccountSwitchHandledCuts,
   readAutomaticAccountSwitchHandledCuts,
   restoreAutomaticAccountSwitchProviderMap,
@@ -40,6 +41,9 @@ export function sameAutomaticSwitchSettings(
   }
   const shared =
     latest.automaticAccountSwitching === before.automaticAccountSwitching &&
+    (before.automaticAccountSwitchStrategy !== 'subscription-expiry' ||
+      latest.accountSubscriptionDates?.[provider] ===
+        before.accountSubscriptionDates?.[provider]) &&
     latest.reserveAccounts?.[provider] === before.reserveAccounts?.[provider] &&
     latest.confirmedAccountStops?.[provider] === before.confirmedAccountStops?.[provider] &&
     latest.automaticAccountReturn === before.automaticAccountReturn &&
@@ -59,7 +63,7 @@ export function sameAutomaticSwitchSettings(
     return shared
   }
   return (
-    (before.automaticAccountSwitchStrategy !== 'weekly-reset' ||
+    (!usesRankedOrder(before) ||
       (latest.automaticAccountFiveHourPercent === before.automaticAccountFiveHourPercent &&
         latest.automaticAccountWeeklyPercent === before.automaticAccountWeeklyPercent &&
         latest.proactiveSwitchFloors?.[lane.provider] ===

@@ -1,3 +1,4 @@
+import { applySubscriptionDateEdit } from './subscription-dates-update'
 import { mergeReserves } from './reserve-accounts-update'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import {
@@ -25,6 +26,7 @@ export function applyAutomaticAccountSwitchSettingsUpdate(
   requested: Partial<GlobalSettings> & { experimentalAccountSwitching?: boolean },
   updates: Partial<GlobalSettings>
 ): void {
+  applySubscriptionDateEdit(current, updates)
   delete updates.automaticAccountSwitchHistory
   if (
     'automaticAccountSwitchStrategy' in updates &&

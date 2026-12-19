@@ -84,7 +84,10 @@ export function isDefinitePrePublishFailure(error: unknown): boolean {
 }
 export type AntigravitySelectionGuard = {
   source: string
-  prepare: (accounts: readonly StoredAntigravityAccount[]) => Promise<(() => void) | undefined>
+  prepare: (
+    accounts: readonly StoredAntigravityAccount[],
+    accountOrder?: readonly string[]
+  ) => Promise<(() => void) | undefined>
 }
 export type AntigravityCredentialBackend = AntigravityUsageReadDeps['backend'] & {
   parse?(contents: string): AntigravityNativeCredential
@@ -235,7 +238,7 @@ export async function commitAntigravityAccountSelection(
     if (sourceMatchesInitial && !deps.stillIdle()) {
       throw new AntigravitySelectionSuperseded(true)
     }
-    const commit = sourceMatchesInitial && (await guard.prepare(vault.accounts))
+    const commit = sourceMatchesInitial && (await guard.prepare(vault.accounts, vault.accountOrder))
     if (!commit || !deps.accountSwitchingEnabled()) {
       throw new AntigravitySelectionSuperseded()
     }

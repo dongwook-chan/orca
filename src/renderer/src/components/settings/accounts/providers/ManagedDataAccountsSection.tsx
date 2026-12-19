@@ -260,6 +260,7 @@ export function ManagedDataAccountsSection({
               title={account.label}
               label={label}
               active={isActive}
+              subscription={reserve?.subscription}
               reserved={reserve?.reserved}
               paused={pausedAccounts?.isPaused(provider, account.id) === true}
               detail={integrations || undefined}

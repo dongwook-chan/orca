@@ -43,6 +43,9 @@ export const getRunningSessionSwitchSearchEntries = createLocalizedCatalog(() =>
 export const getAutomaticSwitchSearchEntry = createLocalizedCatalog(() => ({
   title: translate('accounts.automaticSwitch.title', 'Switch accounts automatically'),
   keywords: [
+    translate('accounts.subscription.order', 'Soonest subscription end'),
+    translate('accounts.subscription.label', 'Subscription end date'),
+    translate('accounts.subscription.search', 'Subscription expiry expiration paid through'),
     translate('accounts.reserve.set', 'Keep in reserve'),
     translate('accounts.earlyUsage', '5-hour weekly usage threshold'),
     translate('accounts.automaticSwitch.return', 'Return to a higher-priority account'),

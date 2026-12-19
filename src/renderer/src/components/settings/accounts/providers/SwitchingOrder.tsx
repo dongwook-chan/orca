@@ -13,11 +13,13 @@ import { SearchableSetting } from '../../section-layout/SearchableSetting'
 export function SwitchingOrder({
   strategy,
   weeklyResetAvailable,
+  subscriptionAvailable,
   saving,
   onChange
 }: {
   strategy: AutomaticAccountSwitchStrategy
   weeklyResetAvailable: boolean
+  subscriptionAvailable: boolean
   saving: boolean
   onChange: (strategy: AutomaticAccountSwitchStrategy) => void
 }) {
@@ -28,20 +30,25 @@ export function SwitchingOrder({
       <SettingsRow
         label={strategyLabel}
         description={
-          strategy === 'weekly-reset'
+          strategy === 'subscription-expiry'
             ? t(
-                'accounts.automaticSwitch.weeklyResetHelp',
-                'New Claude and Codex launches prefer accounts with at least 5% left in both windows.'
+                'accounts.subscription.orderHelp',
+                'Set the last paid day on each account below. New Claude and Codex launches and eligible limit switches prefer the earliest date through the end of that day in UTC.'
               )
-            : strategy === 'fixed'
+            : strategy === 'weekly-reset'
               ? t(
-                  'accounts.automaticSwitch.fixedHelp',
-                  'Start at the top of the saved list each time.'
+                  'accounts.automaticSwitch.weeklyResetHelp',
+                  'New Claude and Codex launches prefer accounts with at least 5% left in both windows.'
                 )
-              : t(
-                  'accounts.automaticSwitch.rotationHelp',
-                  'Start after the current account and wrap around to the top.'
-                )
+              : strategy === 'fixed'
+                ? t(
+                    'accounts.automaticSwitch.fixedHelp',
+                    'Start at the top of the saved list each time.'
+                  )
+                : t(
+                    'accounts.automaticSwitch.rotationHelp',
+                    'Start after the current account and wrap around to the top.'
+                  )
         }
         control={
           <Select
@@ -51,6 +58,7 @@ export function SwitchingOrder({
               if (
                 value === 'fixed' ||
                 value === 'rotation' ||
+                (subscriptionAvailable && value === 'subscription-expiry') ||
                 (weeklyResetAvailable && value === 'weekly-reset')
               ) {
                 onChange(value)
@@ -70,6 +78,11 @@ export function SwitchingOrder({
               {weeklyResetAvailable && (
                 <SelectItem value="weekly-reset">
                   {t('accounts.automaticSwitch.weeklyReset', 'Soonest weekly reset')}
+                </SelectItem>
+              )}
+              {subscriptionAvailable && (
+                <SelectItem value="subscription-expiry">
+                  {t('accounts.subscription.order', 'Soonest subscription end')}
                 </SelectItem>
               )}
             </SelectContent>

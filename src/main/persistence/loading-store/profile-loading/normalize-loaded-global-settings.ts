@@ -1,3 +1,4 @@
+import { loadSubscriptionDates } from '../../applying-settings/subscription-dates-update'
 import { mergeReserves } from '../../applying-settings/reserve-accounts-update'
 import { QuotaStopsSchema } from '../../../../shared/settings/reserve-accounts'
 import { loadPendingReturns } from '../../../providers/accounts/account-return-state'
@@ -248,6 +249,8 @@ export function normalizeLoadedGlobalSettings(
       'automaticAccountWeeklyPercent'
     ),
     automaticAccountReturn: readHostOwnedSetting(parsed.settings ?? {}, 'automaticAccountReturn'),
+    subscriptionDateEdit: undefined,
+    accountSubscriptionDates: loadSubscriptionDates(parsed.settings ?? {}),
     reserveAccounts: mergeReserves(
       undefined,
       parsed.settings?.reserveAccounts,

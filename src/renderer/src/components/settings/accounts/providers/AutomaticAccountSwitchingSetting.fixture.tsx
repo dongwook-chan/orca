@@ -64,6 +64,10 @@ function AccountsSwitchFixture({
     ...getDefaultSettings('/fixture'),
     automaticAccountSwitching: initialEnabled,
     automaticAccountSwitchStrategy: initialStrategy,
+    accountSubscriptionDates:
+      initialStrategy === 'subscription-expiry'
+        ? { claude: [{ id: 'a1', createdAt: BASE_TIMESTAMP, date: '2028-02-29' }] }
+        : {},
     reserveAccounts:
       initialStrategy === 'fixed'
         ? { claude: [{ id: 'a2', createdAt: BASE_TIMESTAMP - 86_400_000, reserve: true }] }
@@ -75,9 +79,18 @@ function AccountsSwitchFixture({
     settings: { ...settings, automaticAccountSwitching: enabled },
     updateSettingsOrThrow: async (patch) => {
       await new Promise((resolve) => setTimeout(resolve, 150))
+      const edit = patch.subscriptionDateEdit
       setSettings((current) => ({
         ...current,
         ...patch,
+        accountSubscriptionDates: edit
+          ? {
+              claude: [
+                ...(current.accountSubscriptionDates?.claude ?? []).filter((a) => a.id !== edit.id),
+                ...(edit.date ? [{ id: edit.id, createdAt: edit.createdAt, date: edit.date }] : [])
+              ]
+            }
+          : current.accountSubscriptionDates,
         reserveAccounts: patch.reserveAccounts ?? current.reserveAccounts
       }))
     }
@@ -188,6 +201,7 @@ function AccountsSwitchFixture({
                     reserveControl: controls?.reserveControl,
                     enabled,
                     strategy: controls?.strategy,
+                    subscriptionAvailable: controls?.subscriptionAvailable ?? false,
                     weeklyResetAvailable: controls?.weeklyResetAvailable ?? false,
                     fiveHour,
                     weekly,
@@ -245,4 +259,9 @@ export const fixedPriority = defineFixture({
 export const weeklyReset = defineFixture({
   width: 420,
   render: () => <AccountsSwitchFixture initialEnabled initialStrategy="weekly-reset" />
+})
+
+export const subscriptionExpiry = defineFixture({
+  width: 420,
+  render: () => <AccountsSwitchFixture initialEnabled initialStrategy="subscription-expiry" />
 })

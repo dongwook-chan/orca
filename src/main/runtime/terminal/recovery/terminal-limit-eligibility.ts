@@ -1,3 +1,4 @@
+import { usesRankedOrder } from '../../../../shared/settings/host-owned-settings'
 import type {
   ClaudeManagedAccount,
   CodexManagedAccount
@@ -142,7 +143,7 @@ export function limitProjector(
       const lane = provider
       const model = scope === 'fable' ? 'fableWeekly' : undefined
       const readings = readObserved(lane)
-      if (settings.automaticAccountSwitchStrategy === 'weekly-reset') {
+      if (usesRankedOrder(settings)) {
         tuple.push(settings.automaticAccountFiveHourPercent, settings.automaticAccountWeeklyPercent)
       }
       const selected = hostSelectionId(lane, settings)

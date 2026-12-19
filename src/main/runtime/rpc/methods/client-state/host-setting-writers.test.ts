@@ -183,6 +183,7 @@ it.each([
   { patch: { automaticAccountWeeklyPercent: 71 } },
   { patch: { automaticAccountReturn: true } },
   { patch: { automaticAccountSwitchStrategy: 'fixed' } },
+  { patch: { automaticAccountSwitchStrategy: 'subscription-expiry' } },
   { patch: { automaticAccountSwitchStrategy: 'weekly-reset' } }
 ])('restricts automatic switching writes to desktop callers for $patch', async ({ patch }) => {
   const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
@@ -339,4 +340,48 @@ it('reports workspaceDir as a host-owned setting and lets only a person update i
     })
   }
   expect(store.getSettings().workspaceDir).toBe(browserDir)
+})
+
+it('isolates paid dates from settings snapshots, non-desktop reads and unrelated writes', async () => {
+  const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
+  const runtime = new OrcaRuntimeService(store)
+  const dispatcher = new RpcDispatcher({ runtime, methods: CLIENT_UI_METHODS })
+  const rpc = (options: RpcDispatchStreamingOptions, params?: unknown) =>
+    dispatcher.dispatch(
+      {
+        id: 'dates',
+        authToken: 'test',
+        method: params ? 'settings.update' : 'settings.get',
+        params
+      },
+      options
+    )
+  const desktop = { callerScope: paired, pairedDeviceId: 'desktop-1', clientCapabilities: person }
+  const row = { id: 'profile', createdAt: 1, date: '2031-03-02' }
+  const edit = { subscriptionDateEdit: { provider: 'devin', ...row } }
+  await expect(rpc(desktop, edit)).resolves.toMatchObject({
+    ok: true,
+    result: { accountSubscriptionDates: { devin: [row] } }
+  })
+  for (const opts of [
+    ...Object.values(refused),
+    { ...desktop, plugin: { key: 'p', name: 'Plugin' } }
+  ]) {
+    await expect(rpc(opts, edit)).resolves.toMatchObject({ ok: false })
+    for (const response of [await rpc(opts), await rpc(opts, { machineName: 'test' })]) {
+      expect(JSON.stringify(response)).not.toContain('2031-03-02')
+    }
+  }
+  await expect(rpc(desktop, { accountSubscriptionDates: {} })).resolves.toMatchObject({ ok: false })
+  await expect(
+    rpc(desktop, { subscriptionDateEdit: { ...edit.subscriptionDateEdit, date: '2031-02-29' } })
+  ).resolves.toMatchObject({ ok: false })
+  await expect(
+    rpc(desktop, { automaticAccountSwitchStrategy: 'weekly-reset' })
+  ).resolves.toMatchObject({ ok: true, result: { accountSubscriptionDates: { devin: [row] } } })
+  expect(runtime.getClientSettings()).not.toHaveProperty('accountSubscriptionDates')
+  await expect(rpc(desktop)).resolves.toMatchObject({
+    ok: true,
+    result: { accountSubscriptionDates: { devin: [row] } }
+  })
 })

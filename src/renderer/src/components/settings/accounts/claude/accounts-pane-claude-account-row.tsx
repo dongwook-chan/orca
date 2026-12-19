@@ -239,6 +239,7 @@ export function renderClaudeAccountRow(
         ) : undefined
       }
       active={isActive}
+      subscription={reserve?.subscription}
       reserved={reserve?.reserved}
       paused={isPaused}
       editing={isEditing}

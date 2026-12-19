@@ -212,6 +212,7 @@ export function renderCodexAccountRow(
         ) : undefined
       }
       active={isActive}
+      subscription={reserve?.subscription}
       reserved={reserve?.reserved}
       paused={isPaused}
       editing={isEditing}

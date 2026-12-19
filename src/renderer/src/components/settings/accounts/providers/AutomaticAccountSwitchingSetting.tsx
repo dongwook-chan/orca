@@ -1,3 +1,4 @@
+import { readSetting } from './host-automatic-switch-setting'
 import { isReserve, type ReserveAccounts } from '../../../../../../shared/settings/reserve-accounts'
 import { SwitchingOrder } from './SwitchingOrder'
 import { useEffect, useRef, useState, useTransition } from 'react'
@@ -14,14 +15,12 @@ import { onAutomaticAccountSwitchChanged } from '@/runtime/rpc/subscriptions/run
 import { errorMessage } from '../../../../../../shared/errors/error-message'
 import { toRuntimeExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import {
-  hostAcceptsSettingWrite,
-  readHostOwnedSetting,
   resolveHostOwnedSetting,
   type AutomaticAccountSwitchStrategy,
   type AutomaticAccountSwitchProvider
 } from '../../../../../../shared/settings/host-owned-settings'
 import type { PausedAccounts } from '../../../../../../shared/settings/paused-accounts'
-import { useServerSettingValue, type HostSettingsReply } from '../../host-scope/use-host-setting'
+import { useServerSettingValue } from '../../host-scope/use-host-setting'
 import { SettingsRow, SettingsSwitchRow } from '../../form-controls/SettingsFormControls'
 import { SettingsTitleWithBadge } from '../../form-controls/SettingsTitleWithBadge'
 import { SearchableSetting } from '../../section-layout/SearchableSetting'
@@ -34,47 +33,6 @@ import type {
 const EMPTY_PAUSED_ACCOUNTS: PausedAccounts = {}
 
 type ThresholdKey = 'automaticAccountFiveHourPercent' | 'automaticAccountWeeklyPercent'
-
-type HostAutomaticSwitchState = {
-  fiveHour?: number | null
-  weekly?: number | null
-  weeklyResetAvailable: boolean
-  enabled: boolean
-  returnOnRecovery?: boolean
-  strategy?: AutomaticAccountSwitchStrategy
-  reserveAccounts?: ReserveAccounts
-  pausedAccounts?: PausedAccounts
-}
-
-const readSetting = (settings: HostSettingsReply): HostAutomaticSwitchState | undefined => {
-  const enabled = readHostOwnedSetting(settings, 'automaticAccountSwitching')
-  if (enabled === undefined) {
-    return undefined
-  }
-  return {
-    enabled,
-    weeklyResetAvailable:
-      'supportsWeeklyResetOrder' in settings && settings.supportsWeeklyResetOrder === true,
-    fiveHour: hostAcceptsSettingWrite(settings, 'automaticAccountFiveHourPercent')
-      ? readHostOwnedSetting(settings, 'automaticAccountFiveHourPercent')
-      : undefined,
-    weekly: hostAcceptsSettingWrite(settings, 'automaticAccountWeeklyPercent')
-      ? readHostOwnedSetting(settings, 'automaticAccountWeeklyPercent')
-      : undefined,
-    returnOnRecovery: hostAcceptsSettingWrite(settings, 'automaticAccountReturn')
-      ? readHostOwnedSetting(settings, 'automaticAccountReturn')
-      : undefined,
-    strategy: hostAcceptsSettingWrite(settings, 'automaticAccountSwitchStrategy')
-      ? readHostOwnedSetting(settings, 'automaticAccountSwitchStrategy')
-      : undefined,
-    reserveAccounts: hostAcceptsSettingWrite(settings, 'reserveAccounts')
-      ? readHostOwnedSetting(settings, 'reserveAccounts')
-      : undefined,
-    pausedAccounts: hostAcceptsSettingWrite(settings, 'pausedAccounts')
-      ? readHostOwnedSetting(settings, 'pausedAccounts')
-      : undefined
-  }
-}
 
 export function useAutomaticAccountSwitching({
   available,
@@ -130,11 +88,38 @@ export function useAutomaticAccountSwitching({
   const reserveAccounts = remote
     ? remote.reserveAccounts
     : resolveHostOwnedSetting(settings, 'reserveAccounts')
+  const dates = remote ? remote.dates : (settings.accountSubscriptionDates ?? {})
   const reserveControl: ReserveControl | undefined =
     enabled && reserveAccounts
       ? (provider, { id, createdAt }, busy) => {
           const reserved = isReserve({ reserveAccounts }, provider, { id, createdAt })
           return {
+            subscription:
+              strategy === 'subscription-expiry' && dates
+                ? {
+                    date: dates[provider]?.find(
+                      (entry) => entry.id === id && entry.createdAt === createdAt
+                    )?.date,
+                    disabled: busy,
+                    save: async (date: string | null) => {
+                      const patch = { subscriptionDateEdit: { provider, id, createdAt, date } }
+                      if (owner) {
+                        let ok = true
+                        await update(patch, undefined, () => {
+                          ok = false
+                        })
+                        return ok
+                      }
+                      try {
+                        await updateSettingsOrThrow(patch)
+                        return true
+                      } catch {
+                        toast.error(updateFailedMessage)
+                        return false
+                      }
+                    }
+                  }
+                : undefined,
             reserved,
             disabled: busy || savingReserve,
             onToggle: () =>
@@ -159,6 +144,7 @@ export function useAutomaticAccountSwitching({
             if (owner) {
               void update(patch, {
                 enabled,
+                dates,
                 weeklyResetAvailable,
                 strategy,
                 returnOnRecovery,
@@ -201,6 +187,7 @@ export function useAutomaticAccountSwitching({
   return {
     enabled,
     weeklyResetAvailable,
+    subscriptionAvailable: dates !== undefined,
     strategy,
     returnOnRecovery,
     fiveHour,
@@ -220,6 +207,7 @@ export function AutomaticAccountSwitchingSetting({
   switching: {
     enabled,
     weeklyResetAvailable,
+    subscriptionAvailable,
     strategy,
     fiveHour,
     weekly,
@@ -235,6 +223,7 @@ export function AutomaticAccountSwitchingSetting({
   switching: Pick<
     NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>,
     | 'reserveControl'
+    | 'subscriptionAvailable'
     | 'weeklyResetAvailable'
     | 'enabled'
     | 'save'
@@ -329,6 +318,7 @@ export function AutomaticAccountSwitchingSetting({
       {enabled && strategy && (
         <SwitchingOrder
           strategy={strategy}
+          subscriptionAvailable={subscriptionAvailable}
           weeklyResetAvailable={weeklyResetAvailable}
           saving={saving}
           onChange={(value) => startTransition(() => saveStrategy(value))}

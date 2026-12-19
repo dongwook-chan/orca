@@ -1,3 +1,4 @@
+import { subscriptionOrder } from '../../../shared/settings/subscription-dates'
 import type {
   ClaudeManagedAccount,
   CodexManagedAccount
@@ -80,6 +81,52 @@ export function weeklyResetOrder(
   }
 }
 
+function subscriptionLimitOrder(
+  settings: AutomaticAccountSwitchSettings,
+  provider: OrderedAccountProvider,
+  ordered: readonly Account[],
+  readingFor: (id: string) => ProviderRateLimits | null,
+  fable: boolean,
+  now: number
+) {
+  const order = subscriptionOrder(settings.accountSubscriptionDates, provider, ordered, now)
+  const five = settings.automaticAccountFiveHourPercent
+  const week = settings.automaticAccountWeeklyPercent
+  if (five == null && week == null) {
+    return order.ids.length ? order : undefined
+  }
+  return {
+    ...order,
+    arrange(candidates: Account[]) {
+      return order.arrange(candidates).filter((account) => {
+        const reading = readingFor(account.id)
+        if (!trustedLaunchReading(provider, account, reading, now)) {
+          return true
+        }
+        const { session, weekly, fableWeekly, updatedAt } = reading
+        return (
+          !(
+            five != null &&
+            knownWindow(session, 300, now, updatedAt) &&
+            session.usedPercent >= five
+          ) &&
+          !(
+            week != null &&
+            knownWindow(weekly, 10080, now, updatedAt) &&
+            weekly.usedPercent >= week
+          ) &&
+          !(
+            fable &&
+            week != null &&
+            knownWindow(fableWeekly, 10080, now, updatedAt) &&
+            fableWeekly.usedPercent >= week
+          )
+        )
+      })
+    }
+  }
+}
+
 export function managedLimitOrder(
   deps: ManagedSwitchDeps,
   initial: AccountSwitchSettings,
@@ -108,33 +155,37 @@ export function managedLimitOrder(
   )
   const useReserves = allowed(now)
   const weekly = !useReserves && settings.automaticAccountSwitchStrategy === 'weekly-reset'
-  const readings = weekly ? rateLimits?.cachedAccountUsage(provider) : undefined
-  const weeklyOrder = readings?.size
-    ? weeklyResetOrder(
-        settings,
-        provider,
-        normalizeProviderAccountOrder(
+  const expiry = !useReserves && settings.automaticAccountSwitchStrategy === 'subscription-expiry'
+  const readings = weekly || expiry ? rateLimits?.cachedAccountUsage(provider) : undefined
+  const ordered =
+    weekly || expiry
+      ? normalizeProviderAccountOrder(
           lane.accounts(settings) ?? [],
           settings.providerAccountOrder?.[provider]
-        ),
-        (id) => latestAccountReading(readings, id),
-        provider === 'claude' &&
-          affected.some((cut) => isFableModel(cut.record?.options?.model ?? cut.subject?.model)),
-        now
-      )
-    : undefined
+        )
+      : []
+  const fable =
+    (weekly || expiry) &&
+    provider === 'claude' &&
+    affected.some((cut) => isFableModel(cut.record?.options?.model ?? cut.subject?.model))
+  const readingFor = (id: string) => latestAccountReading(readings, id)
+  const priorityOrder = expiry
+    ? subscriptionLimitOrder(settings, provider, ordered, readingFor, fable, now)
+    : readings?.size
+      ? weeklyResetOrder(settings, provider, ordered, readingFor, fable, now)
+      : undefined
   return {
     settings,
-    candidates: { observations, useReserves, weeklyOrder },
+    candidates: { observations, useReserves, priorityOrder },
     current(id: string) {
-      if (!weekly && !useReserves) {
+      if (!weekly && !expiry && !useReserves) {
         return true
       }
       if (rateLimits?.cachedUsageRevision?.() !== revision) {
         return false
       }
       const at = deps.now()
-      return useReserves ? allowed(at, true) : at < (weeklyOrder?.validUntil(id) ?? Infinity)
+      return useReserves ? allowed(at, true) : at < (priorityOrder?.validUntil(id) ?? Infinity)
     }
   }
 }

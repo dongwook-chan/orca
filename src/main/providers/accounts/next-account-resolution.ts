@@ -132,7 +132,7 @@ export async function resolveNextHostAccount(input: {
   activeAccount: { id: string | null; home: string; coveredBySystemDefault?: boolean }
   affectedChats: readonly RecoveryHistorySubject[]
   useReserves?: boolean
-  weeklyOrder?: ReturnType<typeof weeklyResetOrder>
+  priorityOrder?: ReturnType<typeof weeklyResetOrder>
   recoveredIds?: ReadonlySet<string>
   skipHistoryCheck?: boolean
   now: number
@@ -147,7 +147,7 @@ export async function resolveNextHostAccount(input: {
     activeAccount.id,
     settings.automaticAccountSwitchStrategy
   )
-  const candidates = input.weeklyOrder?.arrange(alternatives) ?? alternatives
+  const candidates = input.priorityOrder?.arrange(alternatives) ?? alternatives
   if (!candidates.length) {
     return { reason: alternatives.length ? 'could-not-check' : 'no-other-account' }
   }
@@ -253,7 +253,7 @@ export async function resolveNextHostAccount(input: {
         : await readClaudeLogin?.(account)
     if (
       !login ||
-      ((input.recoveredIds || input.useReserves || input.weeklyOrder) && login.covered)
+      ((input.recoveredIds || input.useReserves || input.priorityOrder) && login.covered)
     ) {
       skip(account, 'notSignedIn')
       continue

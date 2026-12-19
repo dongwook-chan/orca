@@ -2,6 +2,15 @@ import { z } from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import type { AutomaticAccountSwitchSettings } from './host-owned-settings'
 
+export const SwitchStrategySchema = lazyZodSchema(() =>
+  z.enum(['rotation', 'fixed', 'weekly-reset', 'subscription-expiry'])
+)
+export type AutomaticAccountSwitchStrategy = z.output<typeof SwitchStrategySchema>
+export function usesRankedOrder(settings: AutomaticAccountSwitchSettings) {
+  const strategy = settings.automaticAccountSwitchStrategy
+  return strategy === 'weekly-reset' || strategy === 'subscription-expiry'
+}
+
 export type AccountReturnSource = {
   id: string
   since: number
@@ -21,7 +30,7 @@ export function usageSelectionEnabled(settings: AutomaticAccountSwitchSettings):
     value != null && Number.isInteger(value) && value >= 1 && value <= 99
   return (
     settings.automaticAccountSwitching === true &&
-    (settings.automaticAccountSwitchStrategy === 'weekly-reset' ||
+    (usesRankedOrder(settings) ||
       valid(settings.automaticAccountFiveHourPercent) ||
       valid(settings.automaticAccountWeeklyPercent))
   )

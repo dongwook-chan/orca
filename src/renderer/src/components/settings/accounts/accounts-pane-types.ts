@@ -1,3 +1,4 @@
+import type { SubscriptionDateControl } from './SubscriptionDateField'
 import type { ObservedAccountUsage } from '@/lib/provider-accounts/observed-account-plans'
 import type { Dispatch, SetStateAction } from 'react'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
@@ -19,7 +20,12 @@ import type { LocalAccountRuntime } from '../../../lib/provider-accounts/account
 import type { AutomaticAccountSwitchProvider } from '../../../../../shared/settings/host-owned-settings'
 import type { AccountsPaneOrder } from './accounts-pane-order'
 
-export type ReserveAction = { reserved: boolean; disabled: boolean; onToggle: () => void }
+export type ReserveAction = {
+  subscription?: SubscriptionDateControl
+  reserved: boolean
+  disabled: boolean
+  onToggle: () => void
+}
 export type ReserveControl = (
   provider: AutomaticAccountSwitchProvider,
   account: { id: string; createdAt: number },

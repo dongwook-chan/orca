@@ -28556,6 +28556,20 @@
       "clear": "Use as a regular account",
       "help": "Use the account menu to set a reserve. Orca switches to it only when all regular accounts reach their limits."
     },
+    "subscription": {
+      "invalid": "Enter a valid date in YYYY-MM-DD format.",
+      "label": "Subscription end date",
+      "saved": "Manual end date · {{date}} UTC",
+      "set": "Set subscription end date",
+      "help": "Enter the last paid day in UTC. Orca uses it through that day and ignores past dates. Your provider does not verify this entry.",
+      "format": "YYYY-MM-DD",
+      "clear": "Clear date",
+      "cancel": "Cancel",
+      "save": "Save",
+      "order": "Soonest subscription end",
+      "search": "Subscription expiry expiration paid through",
+      "orderHelp": "Set the last paid day on each account below. New Claude and Codex launches and eligible limit switches prefer the earliest date through the end of that day in UTC."
+    },
     "automaticSwitch": {
       "off": "Off",
       "fiveHour": "Switch at 5-hour usage",

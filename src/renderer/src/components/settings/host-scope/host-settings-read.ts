@@ -2,7 +2,7 @@ import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { getRuntimeEnvironmentRevision } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
 import type { HostSettingsReply } from './use-host-setting'
 
-export type HostSettings = { settings: HostSettingsReply }
+export type HostSettings = { settings: HostSettingsReply; accountSubscriptionDates?: unknown }
 
 export const HOST_SETTINGS_TIMEOUT_MS = 15_000
 type SharedHostSettingsRead = {

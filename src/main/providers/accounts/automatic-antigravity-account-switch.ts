@@ -1,3 +1,4 @@
+import { agySwitchOrder } from './automatic-antigravity-order'
 import { reserveSelection } from './reserve-selection'
 import { isReserve } from '../../../shared/settings/reserve-accounts'
 import * as stopsApi from './automatic-antigravity-stops'
@@ -14,7 +15,6 @@ import { antigravitySignInHoldsNativeLogin } from '../../antigravity/antigravity
 import { findAntigravitySessionTranscript } from '../../antigravity/antigravity-transcript-import'
 import { getAntigravityAccountService } from '../../antigravity/native-account-host'
 import { sameAccountHome } from '../../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-relaunch'
-import { STALE_THRESHOLD_MS } from '../../rate-limits/service/service-types'
 import { resolveAntigravityHostHome } from '../../rate-limits/providers/antigravity/antigravity-usage-host-program'
 import { antigravityHostAccountHome } from '../../antigravity/antigravity-host-acp'
 import type { applyAntigravityAccountSelection } from '../../runtime/rpc/methods/accounts/antigravity-account-select'
@@ -84,7 +84,6 @@ export async function switchAntigravityAfterLimit(
     }
     const signIn = antigravityChatSignIn.get().revision
     const envRev = hostShellEnvironmentRevision()
-    const hostTarget = { runtime: 'host' as const, wslDistro: null }
     const stillValid = () =>
       settings.automaticAccountSwitching === true &&
       sameSettings() &&
@@ -123,19 +122,12 @@ export async function switchAntigravityAfterLimit(
       input.isCurrent,
       deps
     )
-    const picker = (reserve: boolean) =>
-      quotaCuts.createAgyCandidatePicker(
-        snapshot.backups.filter(
-          ({ account }) => isReserve(settings, 'antigravity', account) === reserve
-        ),
-        settings.accountCooldowns?.antigravity,
-        hostTarget,
-        now,
-        STALE_THRESHOLD_MS,
-        stillValid
-      )
-    const regularPicker = picker(false)
-    const reservePicker = picker(true)
+    const { order, regularPicker, reservePicker } = agySwitchOrder(
+      settings,
+      snapshot,
+      now,
+      stillValid
+    )
     const reasons: AutomaticAccountSwitchSkip[] = []
     const stops: string[] = []
     const selected = snapshot.selectedAccountId
@@ -209,7 +201,11 @@ export async function switchAntigravityAfterLimit(
       }
       const { candidate } = resolution
       const current = () =>
-        stillValid() && input.isCurrent(trigger) && (!useReserves || allowed(deps.now()))
+        stillValid() &&
+        input.isCurrent(trigger) &&
+        (useReserves
+          ? allowed(deps.now())
+          : deps.now() < (order?.validUntil(candidate.accountId) ?? Infinity))
       if (handle && (onward ? onwardState.cause !== 'quota' : cut.switchOnly)) {
         const transcript = await bound(
           findAntigravitySessionTranscript({
@@ -269,9 +265,9 @@ export async function switchAntigravityAfterLimit(
         source,
         group,
         candidate,
-        reserveRoster: settings.reserveAccounts?.antigravity?.length
-          ? snapshot.accounts
-          : undefined,
+        subscriptionOrder: order ? { saved: snapshot.accountOrder } : undefined,
+        reserveRoster:
+          order || settings.reserveAccounts?.antigravity?.length ? snapshot.accounts : undefined,
         chosen: snapshot.backups.find((b) => b.account.id === candidate.accountId),
         ...resets,
         eligibleCuts,

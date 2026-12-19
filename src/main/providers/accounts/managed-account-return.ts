@@ -1,3 +1,4 @@
+import { subscriptionOrder } from '../../../shared/settings/subscription-dates'
 import { weeklyResetOrder } from './weekly-reset-order'
 import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
 import { regularFirst, isReserve } from '../../../shared/settings/reserve-accounts'
@@ -53,6 +54,8 @@ export async function returnManagedAccount(
 ): Promise<void> {
   const settings = deps.settings()
   const weekly = settings.automaticAccountSwitchStrategy === 'weekly-reset'
+  const expiry = settings.automaticAccountSwitchStrategy === 'subscription-expiry'
+  const ranked = weekly || expiry
   const usageSelection = usageSelectionEnabled(settings)
   const lane = MANAGED_ACCOUNT_LANES[provider]
   const activeId = lane.hostId(settings)
@@ -98,19 +101,21 @@ export async function returnManagedAccount(
     return launchUsage(settings, provider, active, activeReading, model, at)
   }
   const usage = currentUsage(now)
-  if (usageSelection && (!usage || (!weekly && !usage.reached && !pending))) {
+  if (usageSelection && (!usage || (!ranked && !usage.reached && !pending))) {
     return
   }
-  const weeklyOrder = weekly
-    ? weeklyResetOrder(
-        settings,
-        provider,
-        ordered,
-        (id) => latestAccountReading(observations, id),
-        demand.scope === 'fable',
-        now
-      )
-    : undefined
+  const priorityOrder = expiry
+    ? subscriptionOrder(settings.accountSubscriptionDates, provider, ordered, now)
+    : weekly
+      ? weeklyResetOrder(
+          settings,
+          provider,
+          ordered,
+          (id) => latestAccountReading(observations, id),
+          demand.scope === 'fable',
+          now
+        )
+      : undefined
   const eligible = (position: number, at: number) => {
     const account = ordered[position]
     if (isReserve(settings, provider, account)) {
@@ -122,15 +127,18 @@ export async function returnManagedAccount(
     if (usageSelection) {
       const from = currentUsage(at)
       const to = launchUsage(settings, provider, account, reading, model, at, source)
+      // Only an independent early switch can use an undated fallback at launch.
+      const allowUndated = expiry && from?.reached
+      const deadline = priorityOrder?.validUntil(id)
       if (
-        (weeklyOrder && at >= (weeklyOrder.validUntil(id) ?? 0)) ||
+        (priorityOrder && (deadline === undefined ? !allowUndated : at >= deadline)) ||
         !from ||
         !to ||
         to.reached ||
         to.peak >= 100 ||
         ((from.reached || source?.proactive) && to.peak >= from.peak) ||
         !reading ||
-        reading.updatedAt <= (weekly ? Math.max(selectionFloor, floor) : selectionFloor)
+        reading.updatedAt <= (ranked ? Math.max(selectionFloor, floor) : selectionFloor)
       ) {
         return false
       }
@@ -145,7 +153,7 @@ export async function returnManagedAccount(
       ) {
         return false
       }
-    } else if (!weekly && !usage?.reached) {
+    } else if (!ranked && !usage?.reached) {
       return false
     }
     return (
@@ -161,12 +169,12 @@ export async function returnManagedAccount(
     ordered.filter((_, position) => position !== index && eligible(position, now)).map((a) => a.id)
   )
   if (
-    weeklyOrder &&
+    priorityOrder &&
     !readPausedAccountIds(settings, provider).has(activeId) &&
     eligible(index, now)
   ) {
-    const activeRank = weeklyOrder.ids.indexOf(activeId)
-    for (const id of weeklyOrder.ids.slice(activeRank)) {
+    const activeRank = priorityOrder.ids.indexOf(activeId)
+    for (const id of priorityOrder.ids.slice(activeRank)) {
       recoveredIds.delete(id)
     }
   }
@@ -197,7 +205,7 @@ export async function returnManagedAccount(
       deps.hostAccountSelection(provider) !== undefined &&
       deps.usageRateLimits() === service &&
       service.cachedUsageRevision() === revision &&
-      (!weekly || service.usageReading(provider) === activeReading) &&
+      (!ranked || service.usageReading(provider) === activeReading) &&
       latest.automaticAccountFiveHourPercent === settings.automaticAccountFiveHourPercent &&
       latest.automaticAccountWeeklyPercent === settings.automaticAccountWeeklyPercent &&
       latest.proactiveSwitchFloors?.[provider] === settings.proactiveSwitchFloors?.[provider] &&
@@ -214,7 +222,7 @@ export async function returnManagedAccount(
     observations,
     cooldowns,
     now,
-    weeklyOrder,
+    priorityOrder,
     recoveredIds,
     activeAccount: { id: activeId, home: home.path },
     affectedChats: [{ accountHome: home, model }],

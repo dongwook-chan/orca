@@ -54,8 +54,9 @@ Turn on **Switch accounts automatically** in **Settings → Accounts** to choose
 - **Rotate in order** (default) starts after the current account and wraps around to the top.
 - **Fixed priority** starts at the top each time a limit triggers a switch. With A, B and C saved in that order and both alternatives equally eligible, a limit on B selects A. Rotation selects C.
 - **Soonest weekly reset** prefers the eligible regular account whose weekly quota resets first. Saved order breaks ties.
+- **Soonest subscription end** prefers the earliest last paid day you enter for a regular account. Saved order breaks ties.
 
-All three modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order alone leaves the current account selected.
+All four modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order alone leaves the current account selected.
 
 ### Soonest weekly reset
 
@@ -67,13 +68,23 @@ Orca uses existing host readings from the last 30 minutes, taken since sign-in. 
 - If Orca cannot verify the selected account or find a qualifying alternative, it keeps the selection. At an actual limit it tries ranked regular accounts first, then applies normal rotation and availability checks to accounts without a reliable ranking. Accounts known to be below the margin or at an enabled threshold stay out of that ranking and fallback. Reserves still require confirmed exhaustion.
 - Antigravity shares a login and reports model group quotas. OpenCode and OpenCode 2 lack matching per-profile windows, and Devin reports stops without paired usage windows. These providers retain rotation at a limit. Older hosts omit the new choice. Return after recovery requires **Fixed priority**.
 
+### Soonest subscription end
+
+Choose **Soonest subscription end** on the host where you run the agent. Under a saved account, select **Set subscription end date**, enter the last paid day in **YYYY-MM-DD** format and select **Save**. Select the displayed manual date to review or edit it, or choose **Clear date**. Dates stay on that host when you change orders or turn off switching. Older hosts omit this option.
+
+Each date is valid until midnight UTC at the start of the following day, regardless of the time zone on either device. Update it yourself after a renewal. Orca does not verify it with the provider or infer it from a sign-in, plan, quota reset or reset credit. A past or missing date gives no priority and never prevents manual use.
+
+- For new Claude and Codex chats and host-planned agent terminals, Orca compares the selected account with other eligible regular accounts. The same recent sign-in and usage checks as weekly ordering apply. The weekly order’s 5% margin is specific to that order. A destination needs room and must stay below every enabled early threshold. When a threshold fires, it must also have lower peak usage.
+- If the selected account wins or no date qualifies, Orca keeps the selection unless an enabled early threshold calls for a switch. A manual pick or automatic switch requires newer readings before another launch can change accounts. Running work and resumed history do not trigger this comparison.
+- At an existing limit switch, eligible dated accounts come first, then regular rotation. Claude and Codex still prefer known room to unknown usage. Antigravity uses its existing shared login switch. OpenCode, OpenCode 2 and Devin change the profile for future chats only. These providers use the dates at limits only. Dates never trigger a retry or release a reserve.
+
 ### Reserve accounts
 
 With automatic switching on, open a saved account’s **More actions** menu and choose **Keep in reserve**. Choose **Use as a regular account** to undo it. You can still select a reserve manually. Pausing it also prevents automatic emergency use.
 
 Orca tries regular accounts first. A confirmed usage stop can unlock reserves only when every regular account on that host for the same provider has reached its applicable limit. A recent usage reading or a confirmed stop with an unexpired provider reset can establish this. Missing readings, cooldowns alone, sign-in errors and incompatible models cannot. If every account is a reserve, select one manually. Early switching and automatic return never select a reserve.
 
-Reserves follow fixed priority or rotation, even when regular accounts use weekly resets. OpenCode and OpenCode 2 share profiles. Each host keeps its own choices. Older hosts without this setting keep their existing behavior.
+Reserves follow fixed priority or rotation, even when regular accounts use weekly resets or subscription dates. OpenCode and OpenCode 2 share profiles. Each host keeps its own choices. Older hosts without this setting keep their existing behavior.
 
 ### Switch before a limit
 

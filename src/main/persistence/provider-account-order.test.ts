@@ -201,6 +201,42 @@ describe('provider account order', () => {
     expect(afterOptOut.hostSettingWrites).not.toContain('experimentalAccountSwitching')
   })
 
+  it('persists only manual dates for the original login across host edits and restart', async () => {
+    const a = claude('a')
+    const b = claude('b')
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { claudeManagedAccounts: [a, b], codexManagedAccounts: [codex('a')] }
+    })
+    const store = createStore()
+    const row = { id: 'a', createdAt: 1, date: '2028-02-29' }
+    const edit = { provider: 'claude' as const, ...row }
+    store.updateSettings({
+      automaticAccountSwitchStrategy: 'subscription-expiry',
+      subscriptionDateEdit: edit
+    })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, id: 'b' } })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, provider: 'codex' } })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, id: 'b', date: null } })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, date: '2028-02-31' } })
+    store.updateSettings({ accountSubscriptionDates: {}, automaticAccountWeeklyPercent: 80 })
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(reopened.getSettings()).toMatchObject({
+      automaticAccountSwitchStrategy: 'subscription-expiry',
+      accountSubscriptionDates: { claude: [row], codex: [row] }
+    })
+    reopened.updateSettings({ claudeManagedAccounts: [b] })
+    reopened.updateSettings({ claudeManagedAccounts: [{ ...a, createdAt: 2 }, b] })
+    reopened.updateSettings({ subscriptionDateEdit: edit })
+    expect(reopened.getSettings().accountSubscriptionDates).toEqual({ codex: [row] })
+    reopened.updateSettings({
+      codexManagedAccounts: [{ ...codex('a'), email: 'replacement@example.test' }]
+    })
+    expect(reopened.getSettings().accountSubscriptionDates).toEqual({})
+  })
+
   it('merges reserve edits by account and rejects old generations after reopening', async () => {
     const a = claude('a')
     const b = claude('b')

@@ -1,3 +1,4 @@
+import type { SubscriptionDateSettings } from './subscription-dates'
 import { ReserveAccountsSchema, type ReserveAccounts, type QuotaStops } from './reserve-accounts'
 import * as z from 'zod'
 import type { GlobalSettings } from './global-settings-types'
@@ -14,7 +15,7 @@ import {
   ProviderAccountOrderSchema,
   ProviderAccountOrderUpdateSchema
 } from './provider-account-order-schema'
-import { UsageThresholdSchema, type PendingAccountReturn } from './account-usage-thresholds'
+import * as usage from './account-usage-thresholds'
 export * from './account-usage-thresholds'
 import { PausedAccountsSchema } from './paused-accounts'
 import { DEFAULT_NATIVE_CHAT_IDLE_STOP_MINUTES } from '../native-chat/settings/native-chat-idle-stop'
@@ -29,24 +30,22 @@ import {
 export type SettingScope = 'host' | 'this-computer'
 
 export type AutomaticAccountSwitching = boolean
-const SwitchStrategySchema = lazyZodSchema(() => z.enum(['rotation', 'fixed', 'weekly-reset']))
-export type AutomaticAccountSwitchStrategy = z.output<typeof SwitchStrategySchema>
 export { AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS }
 export type AutomaticAccountSwitchProvider = (typeof AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS)[number]
 type ByProvider<T> = Partial<Record<AutomaticAccountSwitchProvider, T>>
 export type AccountCooldowns = ByProvider<Record<string, number>>
 export type AutomaticAccountSwitchHandledCuts = ByProvider<string[]>
 export type AutomaticAccountSwitchFloors = ByProvider<number>
-export type AutomaticAccountSwitchSettings = {
+export type AutomaticAccountSwitchSettings = SubscriptionDateSettings & {
   reserveAccounts?: ReserveAccounts
   confirmedAccountStops?: QuotaStops
   automaticAccountFiveHourPercent?: number | null
   automaticAccountWeeklyPercent?: number | null
   proactiveSwitchFloors?: Partial<Record<'claude' | 'codex', number>>
   automaticAccountReturn?: boolean
-  pendingAccountReturns?: Partial<Record<AutomaticAccountSwitchProvider, PendingAccountReturn>>
+  pendingAccountReturns?: ByProvider<usage.PendingAccountReturn>
   automaticAccountSwitching?: AutomaticAccountSwitching
-  automaticAccountSwitchStrategy?: AutomaticAccountSwitchStrategy
+  automaticAccountSwitchStrategy?: usage.AutomaticAccountSwitchStrategy
   accountCooldowns?: AccountCooldowns
   // The cooldowns Orca guessed because the limit named no reset, each as the value it wrote.
   accountFallbackCooldowns?: AccountCooldowns
@@ -54,9 +53,7 @@ export type AutomaticAccountSwitchSettings = {
   // When a person last picked the host account or turned switching off; earlier quota stops never switch.
   automaticAccountSwitchFloors?: AutomaticAccountSwitchFloors
   // Read-only upgrade floor from pre-cooldown settings.json; never written.
-  automaticAccountSwitchHistory?: Partial<
-    Record<AutomaticAccountSwitchProvider, { through?: unknown }>
-  >
+  automaticAccountSwitchHistory?: ByProvider<{ through?: unknown }>
 }
 export { DEFAULT_ACCOUNT_COOLDOWN_MS, cutCooldownResetAt } from './account-fallback-cooldowns'
 
@@ -136,9 +133,9 @@ const HostOwnedSettingsSchema = z.object({
   codexShareHistoryAcrossAccounts: z.boolean(),
   providerAccountOrder: ProviderAccountOrderSchema,
   automaticAccountSwitching: z.boolean(),
-  automaticAccountSwitchStrategy: SwitchStrategySchema,
-  automaticAccountFiveHourPercent: UsageThresholdSchema,
-  automaticAccountWeeklyPercent: UsageThresholdSchema,
+  automaticAccountSwitchStrategy: usage.SwitchStrategySchema,
+  automaticAccountFiveHourPercent: usage.UsageThresholdSchema,
+  automaticAccountWeeklyPercent: usage.UsageThresholdSchema,
   automaticAccountReturn: z.boolean(),
   reserveAccounts: ReserveAccountsSchema,
   pausedAccounts: PausedAccountsSchema,
