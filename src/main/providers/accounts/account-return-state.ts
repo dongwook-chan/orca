@@ -12,6 +12,7 @@ const pendingSchema = lazyZodSchema(() => {
     id: z.string().min(1),
     since: z.number().positive(),
     resetAt: z.number().positive().optional(),
+    proactive: z.literal(true).optional(),
     integration: z.string().min(1).optional(),
     buckets: z.array(z.string()).max(64).optional()
   })

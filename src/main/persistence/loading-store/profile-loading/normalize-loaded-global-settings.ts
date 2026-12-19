@@ -237,6 +237,14 @@ export function normalizeLoadedGlobalSettings(
       seedDefaults: true
     }),
     allowedUncHosts: normalizeAllowedUncHosts(parsed.settings?.allowedUncHosts),
+    automaticAccountFiveHourPercent: readHostOwnedSetting(
+      parsed.settings ?? {},
+      'automaticAccountFiveHourPercent'
+    ),
+    automaticAccountWeeklyPercent: readHostOwnedSetting(
+      parsed.settings ?? {},
+      'automaticAccountWeeklyPercent'
+    ),
     automaticAccountReturn: readHostOwnedSetting(parsed.settings ?? {}, 'automaticAccountReturn'),
     pendingAccountReturns: loadPendingReturns(parsed.settings ?? {}),
     automaticAccountSwitchStrategy: readHostOwnedSetting(

@@ -42,6 +42,7 @@ export const ACCOUNTS_SECTION_IDS = {
 export const getAutomaticSwitchSearchEntry = createLocalizedCatalog(() => ({
   title: translate('accounts.automaticSwitch.title', 'Switch accounts automatically'),
   keywords: [
+    translate('accounts.earlyUsage', '5-hour weekly usage threshold'),
     translate('accounts.automaticSwitch.return', 'Return to a higher-priority account'),
     translate('accounts.automaticSwitch.strategy', 'Switching order'),
     translate('accounts.automaticSwitch.rotation', 'Rotate in order'),

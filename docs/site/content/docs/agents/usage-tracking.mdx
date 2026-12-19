@@ -56,8 +56,17 @@ Turn on **Switch accounts automatically** in **Settings → Accounts** to choose
 
 Both modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order alone leaves the current account selected.
 
+### Switch before a limit
+
+For saved Claude and Codex accounts, set **Switch at 5-hour usage** or **Switch at weekly usage** to a percentage used (1–99%). Both start at **Off** on each host. For example, set 5-hour usage to 90% and weekly usage to 80%. Reaching either line lets a new chat or host-planned agent terminal switch early. Choose **Off** to clear either line.
+
+Orca checks the usage already available on the selected host. Both accounts need recent readings for both periods with future reset times. The first eligible account in your switching order must be below every enabled threshold and have a lower peak usage across the two periods. For Claude Fable, Orca also checks its weekly limit. If no account qualifies, the selection stays the same. Early switching leaves running work and resumed conversations alone.
+
+### Return after recovery
+
 With **Fixed priority**, turn on **Return to a higher-priority account** to let new work use an account that Orca automatically switched away from. This option is off by default on each host. For example, if A reaches a limit and Orca switches to B, the next eligible launch after A recovers selects A. Selecting an account yourself, changing the order or turning off either switch cancels pending returns. The return does not restart a running agent or resend a prompt.
 
+- If you set early switching thresholds, a returning Claude or Codex account must also be below each enabled threshold. After an early switch, the original account must have more room than the current one before Orca returns to it.
 - For saved Claude and Codex accounts, new chats and host-planned agent terminals check the latest usage already available on that host. Orca waits for a fresh reading that confirms room in the affected windows and respects provider cooldowns. Missing usage or an expired estimate alone cannot trigger a return.
 - For OpenCode (including OpenCode 2) and Devin, new chats can return after a reset time reported by the provider. Orca ignores estimates and resets more than a day overdue. OpenCode checks the model integration.
 - Antigravity shares a login across sessions, so it stays on the fallback account. Resuming history and restoring terminals do not trigger a return.

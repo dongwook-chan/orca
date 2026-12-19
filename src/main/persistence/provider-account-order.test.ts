@@ -201,6 +201,59 @@ describe('provider account order', () => {
     expect(afterOptOut.hostSettingWrites).not.toContain('experimentalAccountSwitching')
   })
 
+  it('validates and independently clears early thresholds without reviving a displaced login', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { automaticAccountFiveHourPercent: '90', automaticAccountWeeklyPercent: 100 }
+    })
+    const store = createStore()
+    const off = { automaticAccountFiveHourPercent: null, automaticAccountWeeklyPercent: null }
+    expect(projectHostOwnedSettings(store.getSettings())).toMatchObject(off)
+    expect(
+      hostAcceptsSettingWrite({ automaticAccountSwitching: true }, 'automaticAccountWeeklyPercent')
+    ).toBe(false)
+    expect(SettingsUpdate.safeParse({ proactiveSwitchFloors: { claude: 7 } }).success).toBe(false)
+    for (const value of [0, -1, 100, 2.1, '89', Infinity]) {
+      expect(SettingsUpdate.safeParse({ automaticAccountFiveHourPercent: value }).success).toBe(
+        false
+      )
+    }
+    const thresholds = { automaticAccountFiveHourPercent: 91, automaticAccountWeeklyPercent: 73 }
+    const pendingAccountReturns = {
+      claude: {
+        activeId: 'b',
+        sources: [{ id: 'a', since: 123, buckets: ['all'], proactive: true as const }]
+      }
+    }
+    store.updateSettings({
+      ...thresholds,
+      automaticAccountSwitching: true,
+      automaticAccountReturn: true,
+      automaticAccountSwitchStrategy: 'fixed',
+      pendingAccountReturns,
+      proactiveSwitchFloors: { claude: 123 }
+    })
+    store.updateSettings({ automaticAccountWeeklyPercent: 0 })
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(reopened.getSettings()).toMatchObject({
+      ...thresholds,
+      pendingAccountReturns,
+      proactiveSwitchFloors: { claude: 123 }
+    })
+    reopened.updateSettings({ automaticAccountFiveHourPercent: null })
+    expect(reopened.getSettings().pendingAccountReturns?.claude).toBeUndefined()
+    expect(projectHostOwnedSettings(reopened.getSettings())).toMatchObject({
+      automaticAccountFiveHourPercent: null,
+      automaticAccountWeeklyPercent: 73
+    })
+    reopened.updateSettings({ automaticAccountWeeklyPercent: null })
+    await reopened.flushAsync()
+    await closeTestStores()
+    expect(projectHostOwnedSettings(createStore().getSettings())).toMatchObject(off)
+  })
+
   it('keeps a return across restart but never revives it after an opt-out', async () => {
     writeDataFile({
       schemaVersion: 1,

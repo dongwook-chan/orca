@@ -28548,7 +28548,13 @@
       "clearButton": "Clear",
       "resultsStatus": "{{value0}} of {{value1}} accounts"
     },
+    "earlyUsage": "5-hour weekly usage threshold",
     "automaticSwitch": {
+      "off": "Off",
+      "fiveHour": "Switch at 5-hour usage",
+      "fiveHourHelp": "For new Claude and Codex launches, switch early if another saved account has more room.",
+      "weekly": "Switch at weekly usage",
+      "weeklyHelp": "Either threshold can trigger a switch. Both accounts need recent usage for both periods.",
       "return": "Return to a higher-priority account",
       "returnHelp": "After an automatic switch, use a recovered account for new work. Manual choices take priority. Excludes Antigravity.",
       "strategy": "Switching order",

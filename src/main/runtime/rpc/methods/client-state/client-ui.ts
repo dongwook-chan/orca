@@ -141,6 +141,8 @@ export const CLIENT_UI_METHODS = [
       }
       if (
         (params.automaticAccountSwitching !== undefined ||
+          params.automaticAccountFiveHourPercent !== undefined ||
+          params.automaticAccountWeeklyPercent !== undefined ||
           params.automaticAccountReturn !== undefined ||
           params.automaticAccountSwitchStrategy !== undefined ||
           params.experimentalAccountSwitching !== undefined ||

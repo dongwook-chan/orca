@@ -13,6 +13,12 @@ import {
   ProviderAccountOrderSchema,
   ProviderAccountOrderUpdateSchema
 } from './provider-account-order-schema'
+import { UsageThresholdSchema, type PendingAccountReturn } from './account-usage-thresholds'
+export {
+  proactiveSwitchEnabled,
+  type AccountReturnSource,
+  type PendingAccountReturn
+} from './account-usage-thresholds'
 import { PausedAccountsSchema } from './paused-accounts'
 import { DEFAULT_NATIVE_CHAT_IDLE_STOP_MINUTES } from '../native-chat/settings/native-chat-idle-stop'
 import { NESTED_WORKER_MAX_DEPTH_DEFAULT } from '../orchestration/workers/nested-worker-depth'
@@ -37,19 +43,10 @@ export type AutomaticAccountSwitchHandledCuts = Partial<
   Record<AutomaticAccountSwitchProvider, string[]>
 >
 export type AutomaticAccountSwitchFloors = Partial<Record<AutomaticAccountSwitchProvider, number>>
-export type AccountReturnSource = {
-  id: string
-  since: number
-  resetAt?: number
-  integration?: string
-  buckets?: string[]
-}
-export type PendingAccountReturn = {
-  activeId: string
-  sources: AccountReturnSource[]
-  profileSelectionId?: string
-}
 export type AutomaticAccountSwitchSettings = {
+  automaticAccountFiveHourPercent?: number | null
+  automaticAccountWeeklyPercent?: number | null
+  proactiveSwitchFloors?: Partial<Record<'claude' | 'codex', number>>
   automaticAccountReturn?: boolean
   pendingAccountReturns?: Partial<Record<AutomaticAccountSwitchProvider, PendingAccountReturn>>
   automaticAccountSwitching?: AutomaticAccountSwitching
@@ -144,6 +141,8 @@ const HostOwnedSettingsSchema = z.object({
   providerAccountOrder: ProviderAccountOrderSchema,
   automaticAccountSwitching: z.boolean(),
   automaticAccountSwitchStrategy: SwitchStrategySchema,
+  automaticAccountFiveHourPercent: UsageThresholdSchema,
+  automaticAccountWeeklyPercent: UsageThresholdSchema,
   automaticAccountReturn: z.boolean(),
   pausedAccounts: PausedAccountsSchema,
   deleteChatHistoryWithWorkspace: z.boolean(),
@@ -193,6 +192,8 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
   providerAccountOrder: {},
   automaticAccountSwitching: false,
   automaticAccountSwitchStrategy: 'rotation',
+  automaticAccountFiveHourPercent: null,
+  automaticAccountWeeklyPercent: null,
   automaticAccountReturn: false,
   pausedAccounts: {},
   deleteChatHistoryWithWorkspace: false,

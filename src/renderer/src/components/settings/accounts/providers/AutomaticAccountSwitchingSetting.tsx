@@ -27,7 +27,11 @@ import type { AccountsPanePaused, AccountsPaneSectionModel } from '../accounts-p
 
 const EMPTY_PAUSED_ACCOUNTS: PausedAccounts = {}
 
+type ThresholdKey = 'automaticAccountFiveHourPercent' | 'automaticAccountWeeklyPercent'
+
 type HostAutomaticSwitchState = {
+  fiveHour?: number | null
+  weekly?: number | null
   enabled: boolean
   returnOnRecovery?: boolean
   strategy?: AutomaticAccountSwitchStrategy
@@ -41,6 +45,12 @@ const readSetting = (settings: HostSettingsReply): HostAutomaticSwitchState | un
   }
   return {
     enabled,
+    fiveHour: hostAcceptsSettingWrite(settings, 'automaticAccountFiveHourPercent')
+      ? readHostOwnedSetting(settings, 'automaticAccountFiveHourPercent')
+      : undefined,
+    weekly: hostAcceptsSettingWrite(settings, 'automaticAccountWeeklyPercent')
+      ? readHostOwnedSetting(settings, 'automaticAccountWeeklyPercent')
+      : undefined,
     returnOnRecovery: hostAcceptsSettingWrite(settings, 'automaticAccountReturn')
       ? readHostOwnedSetting(settings, 'automaticAccountReturn')
       : undefined,
@@ -86,6 +96,12 @@ export function useAutomaticAccountSwitching({
   }
   const remote = owner && setting.state === 'ready' ? setting.value : undefined
   const enabled = remote?.enabled ?? settings.automaticAccountSwitching === true
+  const fiveHour = remote
+    ? remote.fiveHour
+    : resolveHostOwnedSetting(settings, 'automaticAccountFiveHourPercent')
+  const weekly = remote
+    ? remote.weekly
+    : resolveHostOwnedSetting(settings, 'automaticAccountWeeklyPercent')
   const returnOnRecovery = remote
     ? remote.returnOnRecovery
     : resolveHostOwnedSetting(settings, 'automaticAccountReturn')
@@ -108,7 +124,14 @@ export function useAutomaticAccountSwitching({
             const nextMap: PausedAccounts = { ...pausedValue, [provider]: nextIds }
             const patch = { pausedAccounts: { [provider]: nextIds } }
             if (owner) {
-              void update(patch, { enabled, strategy, returnOnRecovery, pausedAccounts: nextMap })
+              void update(patch, {
+                enabled,
+                strategy,
+                returnOnRecovery,
+                fiveHour,
+                weekly,
+                pausedAccounts: nextMap
+              })
               return
             }
             const generation = ++localGenerationRef.current
@@ -128,6 +151,7 @@ export function useAutomaticAccountSwitching({
 
   const save = async (
     patch:
+      | Partial<Record<ThresholdKey, number | null>>
       | { automaticAccountReturn: boolean }
       | { automaticAccountSwitching: boolean }
       | { automaticAccountSwitchStrategy: AutomaticAccountSwitchStrategy }
@@ -142,6 +166,9 @@ export function useAutomaticAccountSwitching({
     enabled,
     strategy,
     returnOnRecovery,
+    fiveHour,
+    weekly,
+    saveThreshold: (key: ThresholdKey, percent: number | null) => save({ [key]: percent }),
     saveReturn: (on: boolean) => save({ automaticAccountReturn: on }),
     pausedAccounts,
     save: (on: boolean) => save({ automaticAccountSwitching: on }),
@@ -152,16 +179,70 @@ export function useAutomaticAccountSwitching({
 
 export function AutomaticAccountSwitchingSetting({
   label,
-  switching: { enabled, strategy, returnOnRecovery, saveReturn, save: saveSetting, saveStrategy }
+  switching: {
+    enabled,
+    strategy,
+    fiveHour,
+    weekly,
+    saveThreshold,
+    returnOnRecovery,
+    saveReturn,
+    save: saveSetting,
+    saveStrategy
+  }
 }: {
   label: string
   switching: Pick<
     NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>,
-    'enabled' | 'save' | 'strategy' | 'saveStrategy' | 'returnOnRecovery' | 'saveReturn'
+    | 'enabled'
+    | 'save'
+    | 'strategy'
+    | 'saveStrategy'
+    | 'returnOnRecovery'
+    | 'saveReturn'
+    | 'fiveHour'
+    | 'weekly'
+    | 'saveThreshold'
   >
 }): React.JSX.Element {
   const t = useTranslate()
   const [saving, startTransition] = useTransition()
+  const threshold = (
+    key: ThresholdKey,
+    value: number | null | undefined,
+    title: string,
+    description: string
+  ) =>
+    enabled &&
+    value !== undefined && (
+      <SearchableSetting title={title} forceVisible>
+        <SettingsRow
+          label={title}
+          description={description}
+          control={
+            <Select
+              value={value === null ? 'off' : String(value)}
+              disabled={saving}
+              onValueChange={(next) =>
+                startTransition(() => saveThreshold(key, next === 'off' ? null : Number(next)))
+              }
+            >
+              <SelectTrigger size="sm" aria-label={title}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">{t('accounts.automaticSwitch.off', 'Off')}</SelectItem>
+                {Array.from({ length: 99 }, (_, index) => 99 - index).map((percent) => (
+                  <SelectItem key={percent} value={String(percent)}>
+                    {percent}%
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
+      </SearchableSetting>
+    )
   const returnLabel = t('accounts.automaticSwitch.return', 'Return to a higher-priority account')
   const strategyLabel = t('accounts.automaticSwitch.strategy', 'Switching order')
   const badge = t('auto.hooks.useSettingsNavigationMetadata.40d80bad8a', 'Beta')
@@ -239,6 +320,24 @@ export function AutomaticAccountSwitchingSetting({
             }
           />
         </SearchableSetting>
+      )}
+      {threshold(
+        'automaticAccountFiveHourPercent',
+        fiveHour,
+        t('accounts.automaticSwitch.fiveHour', 'Switch at 5-hour usage'),
+        t(
+          'accounts.automaticSwitch.fiveHourHelp',
+          'For new Claude and Codex launches, switch early if another saved account has more room.'
+        )
+      )}
+      {threshold(
+        'automaticAccountWeeklyPercent',
+        weekly,
+        t('accounts.automaticSwitch.weekly', 'Switch at weekly usage'),
+        t(
+          'accounts.automaticSwitch.weeklyHelp',
+          'Either threshold can trigger a switch. Both accounts need recent usage for both periods.'
+        )
       )}
       {enabled && strategy === 'fixed' && returnOnRecovery !== undefined && (
         <SearchableSetting title={returnLabel} forceVisible>

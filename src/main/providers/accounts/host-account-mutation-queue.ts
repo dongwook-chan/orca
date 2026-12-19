@@ -3,6 +3,7 @@ import { runKeyedSerializedOperation } from '../../../shared/concurrency/keyed-s
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import * as codec from '../../../shared/agent-accounts/account-cooldown-codec'
 import {
+  proactiveSwitchEnabled,
   dismissAutomaticAccountSwitchCuts,
   type AutomaticAccountSwitchSettings
 } from '../../../shared/settings/host-owned-settings'
@@ -10,6 +11,10 @@ import { startSpan } from '../../observability/tracer'
 
 type FloorSettings = Pick<
   AutomaticAccountSwitchSettings,
+  | 'automaticAccountSwitching'
+  | 'automaticAccountFiveHourPercent'
+  | 'automaticAccountWeeklyPercent'
+  | 'proactiveSwitchFloors'
   | 'pendingAccountReturns'
   | 'automaticAccountSwitchFloors'
   | 'accountCooldowns'
@@ -80,6 +85,9 @@ export class HostAccountMutationQueue {
       try {
         const result = await change()
         const settings = this.store.getSettings()
+        if (explicitPick === before) {
+          this.markProactiveFloor(settings)
+        }
         if (explicitPick === before && settings.pendingAccountReturns?.[this.provider]) {
           const pendingAccountReturns = { ...settings.pendingAccountReturns }
           delete pendingAccountReturns[this.provider]
@@ -142,12 +150,22 @@ export class HostAccountMutationQueue {
       } finally {
         const after = hostSelectionId(this.provider, this.store.getSettings())
         if (after !== before) {
+          this.markProactiveFloor(this.store.getSettings())
           this.trace(before, after, 'automatic')
         }
       }
     })
     const tail = this.queue.get(KEY)
     return selected
+  }
+
+  // Earlier readings cannot undo a pick. Real quota stops keep their separate dismissal floor.
+  private markProactiveFloor(settings: FloorSettings): void {
+    if (proactiveSwitchEnabled(settings)) {
+      this.store.updateSettings({
+        proactiveSwitchFloors: { ...settings.proactiveSwitchFloors, [this.provider]: Date.now() }
+      })
+    }
   }
 
   /** Persists each host account change so a later unexpected switch can be traced to its cause. */

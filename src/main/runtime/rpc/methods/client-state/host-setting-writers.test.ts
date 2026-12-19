@@ -178,6 +178,8 @@ it('withholds skill publishing on a host with no skill service', async () => {
 
 it.each([
   { patch: { pausedAccounts: { claude: ['c1'] } } },
+  { patch: { automaticAccountFiveHourPercent: 86 } },
+  { patch: { automaticAccountWeeklyPercent: 71 } },
   { patch: { automaticAccountReturn: true } },
   { patch: { automaticAccountSwitchStrategy: 'fixed' } }
 ])('restricts automatic switching writes to desktop callers for $patch', async ({ patch }) => {

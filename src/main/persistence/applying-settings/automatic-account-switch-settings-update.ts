@@ -34,6 +34,11 @@ export function applyAutomaticAccountSwitchSettingsUpdate(
   if ('automaticAccountReturn' in updates && typeof updates.automaticAccountReturn !== 'boolean') {
     delete updates.automaticAccountReturn
   }
+  for (const key of ['automaticAccountFiveHourPercent', 'automaticAccountWeeklyPercent'] as const) {
+    if (key in updates && readHostOwnedSetting(updates, key) === undefined) {
+      delete updates[key]
+    }
+  }
   const pending = current.pendingAccountReturns
   if (pending && !('pendingAccountReturns' in updates)) {
     const disabled =
@@ -70,6 +75,21 @@ export function applyAutomaticAccountSwitchSettingsUpdate(
       ) {
         updates.pendingAccountReturns ??= { ...pending }
         delete updates.pendingAccountReturns[provider]
+      } else if (
+        managed &&
+        entry.sources.some((source) => source.proactive) &&
+        (('automaticAccountFiveHourPercent' in updates &&
+          updates.automaticAccountFiveHourPercent !== current.automaticAccountFiveHourPercent) ||
+          ('automaticAccountWeeklyPercent' in updates &&
+            updates.automaticAccountWeeklyPercent !== current.automaticAccountWeeklyPercent))
+      ) {
+        const sources = entry.sources.filter((source) => !source.proactive)
+        updates.pendingAccountReturns ??= { ...pending }
+        if (sources.length) {
+          updates.pendingAccountReturns[provider] = { ...entry, sources }
+        } else {
+          delete updates.pendingAccountReturns[provider]
+        }
       }
     }
   }

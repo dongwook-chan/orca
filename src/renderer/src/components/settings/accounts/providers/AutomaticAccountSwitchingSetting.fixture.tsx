@@ -50,6 +50,8 @@ function AccountsSwitchFixture({
   initialEnabled: boolean
   initialStrategy?: AutomaticAccountSwitchStrategy
 }): React.JSX.Element {
+  const [fiveHour, setFiveHour] = useState<number | null>(null)
+  const [weekly, setWeekly] = useState<number | null>(null)
   const [returnOnRecovery, setReturn] = useState(false)
   const [strategy, setStrategy] = useState(initialStrategy)
   const [enabled, setEnabled] = useState(initialEnabled)
@@ -159,6 +161,16 @@ function AccountsSwitchFixture({
                   switching={{
                     enabled,
                     strategy,
+                    fiveHour,
+                    weekly,
+                    saveThreshold: async (key, value) => {
+                      await new Promise((resolve) => setTimeout(resolve, 150))
+                      if (key === 'automaticAccountFiveHourPercent') {
+                        setFiveHour(value)
+                      } else {
+                        setWeekly(value)
+                      }
+                    },
                     returnOnRecovery,
                     saveReturn: async (on) => setReturn(on),
                     saveStrategy: async (value) => setStrategy(value),

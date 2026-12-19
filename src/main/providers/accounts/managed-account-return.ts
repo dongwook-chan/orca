@@ -18,10 +18,11 @@ import {
 } from '../../../shared/agent-accounts/next-account-in-order'
 import {
   automaticAccountSwitchAfter,
+  proactiveSwitchEnabled,
+  finiteTimestamp,
   type AccountReturnSource
 } from '../../../shared/settings/host-owned-settings'
 import { effectiveProviderCooldowns } from '../../../shared/settings/account-fallback-cooldowns'
-import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import { CLAUDE_NON_SUBSCRIPTION_ENV } from '../../claude/structured/lifecycle/claude-structured-acquisition-message'
 import { STALE_THRESHOLD_MS } from '../../rate-limits/service/service-types'
 import type { HostAutomaticSwitchAdapterDeps } from '../../runtime/agent-session/installation/automatic-switch-host-adapters'
@@ -30,72 +31,8 @@ import { hasClaudeNonSubscriptionSettingsEnv } from './account-recovery-history'
 import { MANAGED_ACCOUNT_LANES } from './automatic-switch-adapter'
 import { sameAutomaticSwitchSettings } from './automatic-switch-reason'
 import { latestAccountReading, resolveNextHostAccount } from './next-account-resolution'
+import { confirmsReturn, launchUsage, matchesLaunchLogin } from './managed-launch-usage'
 import { SWITCH_LOCAL_OP_TIMEOUT_MS } from './automatic-switch-onward'
-
-/** A different quota window, a retained failed reading or an elapsed guess proves nothing. */
-export function confirmsReturn(
-  provider: OrderedAccountProvider,
-  source: AccountReturnSource,
-  reading: ProviderRateLimits | null,
-  model: string | undefined,
-  now: number
-): boolean {
-  if (
-    !source.buckets?.length ||
-    reading?.provider !== provider ||
-    reading.status !== 'ok' ||
-    reading.error !== null ||
-    reading.usageMetadata?.source === 'live-session' ||
-    reading.usageMetadata?.readingAccount?.runtime !== 'host' ||
-    reading.usageMetadata.readingAccount.accountId !== source.id ||
-    !Number.isFinite(reading.updatedAt) ||
-    reading.updatedAt <= source.since ||
-    (source.resetAt !== undefined && reading.updatedAt < source.resetAt) ||
-    reading.updatedAt > now ||
-    now - reading.updatedAt > STALE_THRESHOLD_MS
-  ) {
-    return false
-  }
-  const { session, weekly, monthly, fableWeekly } = reading
-  const fable = provider === 'claude' && isFableModel(model)
-  const windows = [session, weekly, monthly]
-  if (fable || source.buckets.includes('c.fableWeekly') || source.buckets.includes('weeklyModel')) {
-    if (!fableWeekly) {
-      return false
-    }
-    windows.push(fableWeekly)
-  }
-  if (
-    windows.some(
-      (w) =>
-        w &&
-        (!Number.isFinite(w.usedPercent) ||
-          w.usedPercent < 0 ||
-          w.usedPercent >= 100 ||
-          (w.resetsAt !== null && (!Number.isFinite(w.resetsAt) || w.resetsAt <= now)))
-    )
-  ) {
-    return false
-  }
-  return source.buckets.every((bucket) => {
-    switch (bucket) {
-      case 'session':
-      case 'c.5h':
-        return !!session
-      case 'weekly':
-      case 'c.7d':
-      case 'c.ordinaryWeekly':
-        return !!weekly
-      case 'weeklyModel':
-      case 'c.fableWeekly':
-        return !!fableWeekly
-      case 'all':
-        return !!session && !!weekly
-      default:
-        return windows.some((w) => w && bucket === `x.w.${w.windowMinutes}`)
-    }
-  })
-}
 
 export async function returnManagedAccount(
   provider: OrderedAccountProvider,
@@ -115,20 +52,18 @@ export async function returnManagedAccount(
       | undefined
   },
   model?: string,
-  deadline = Date.now() + SWITCH_LOCAL_OP_TIMEOUT_MS
+  deadline = Date.now() + SWITCH_LOCAL_OP_TIMEOUT_MS,
+  compatible = () => true
 ): Promise<void> {
   const settings = deps.settings()
-  const pending = settings.pendingAccountReturns?.[provider]
+  const proactive = proactiveSwitchEnabled(settings)
   const lane = MANAGED_ACCOUNT_LANES[provider]
+  const activeId = lane.hostId(settings)
+  const saved = settings.pendingAccountReturns?.[provider]
+  const pending = accountReturnEnabled(settings) && saved?.activeId === activeId ? saved : undefined
   const selection = deps.hostAccountSelection(provider)
   const service = deps.usageRateLimits()
-  if (
-    !accountReturnEnabled(settings) ||
-    !pending ||
-    lane.hostId(settings) !== pending.activeId ||
-    !selection?.accountMutationIdle() ||
-    !service
-  ) {
+  if (!activeId || (!pending && !proactive) || !selection?.accountMutationIdle() || !service) {
     return
   }
   const now = Date.now()
@@ -139,22 +74,66 @@ export async function returnManagedAccount(
     lane.accounts(settings) ?? [],
     settings.providerAccountOrder?.[provider]
   )
-  const index = ordered.findIndex((a) => a.id === pending.activeId)
-  const observations = service.cachedAccountUsage(provider, true)
+  const index = ordered.findIndex((a) => a.id === activeId)
+  const active = ordered[index]
+  if (!active || ordered.length < 2) {
+    return
+  }
+  const observations = service.cachedAccountUsage(provider, !proactive)
   const revision = service.cachedUsageRevision()
   const cooldowns = effectiveProviderCooldowns(settings, provider, observations, now)
   const floor = automaticAccountSwitchAfter(settings, provider)
   const demand = deriveAccountQuotaDemand({ provider, model })
-  const eligible = (id: string, at: number) => {
-    const source = pending.sources.find((s) => s.id === id)
-    const account = ordered.find((a) => a.id === id)
+  const selectionFloor = finiteTimestamp(settings.proactiveSwitchFloors?.[provider])
+  const activeReading = proactive ? service.usageReading(provider) : null
+  const currentUsage = (at: number) => {
+    if (
+      !activeReading ||
+      activeReading !== latestAccountReading(observations, activeId) ||
+      activeReading.updatedAt <= Math.max(floor, selectionFloor)
+    ) {
+      return undefined
+    }
+    return launchUsage(settings, provider, active, activeReading, model, at)
+  }
+  const usage = currentUsage(now)
+  if (proactive && (!usage || (!usage.reached && !pending))) {
+    return
+  }
+  const eligible = (position: number, at: number) => {
+    const account = ordered[position]
+    const id = account.id
+    const source = pending?.sources.find((s) => s.id === id)
     const reading = latestAccountReading(observations, id)
+    if (proactive) {
+      const from = currentUsage(at)
+      const to = launchUsage(settings, provider, account, reading, model, at, source)
+      if (
+        !from ||
+        !to ||
+        to.reached ||
+        to.peak >= 100 ||
+        ((from.reached || source?.proactive) && to.peak >= from.peak) ||
+        !reading ||
+        reading.updatedAt <= selectionFloor
+      ) {
+        return false
+      }
+    }
+    if (source) {
+      if (
+        position >= index ||
+        (source.proactive && !proactive) ||
+        source.since <= floor ||
+        source.since < account.lastAuthenticatedAt ||
+        !confirmsReturn(provider, source, reading, model, at)
+      ) {
+        return false
+      }
+    } else if (!usage?.reached) {
+      return false
+    }
     return (
-      source &&
-      account &&
-      source.since > floor &&
-      source.since >= account.lastAuthenticatedAt &&
-      confirmsReturn(provider, source, reading, model, at) &&
       evaluatePayerDemand(demand, reading, at, {
         auth: account,
         staleMs: STALE_THRESHOLD_MS,
@@ -164,10 +143,7 @@ export async function returnManagedAccount(
     )
   }
   const recoveredIds = new Set(
-    ordered
-      .slice(0, Math.max(0, index))
-      .filter((a) => eligible(a.id, now))
-      .map((a) => a.id)
+    ordered.filter((_, position) => position !== index && eligible(position, now)).map((a) => a.id)
   )
   if (!recoveredIds.size) {
     return
@@ -183,16 +159,25 @@ export async function returnManagedAccount(
   if (
     !home ||
     !isLegacyAgentSessionAccountHome(home) ||
-    (provider === 'claude' && (await hasClaudeNonSubscriptionSettingsEnv(home.path)))
+    (provider === 'claude' && (await hasClaudeNonSubscriptionSettingsEnv(home.path))) ||
+    (proactive && !(await matchesLaunchLogin(active, home.path, launchEnv, now)))
   ) {
     return
   }
-  const current = () =>
-    Date.now() < deadline &&
-    deps.hostAccountSelection(provider) !== undefined &&
-    deps.usageRateLimits() === service &&
-    service.cachedUsageRevision() === revision &&
-    sameAutomaticSwitchSettings(provider, settings, deps.settings(), lane)
+  const current = () => {
+    const latest = deps.settings()
+    return (
+      Date.now() < deadline &&
+      (!proactive || compatible()) &&
+      deps.hostAccountSelection(provider) !== undefined &&
+      deps.usageRateLimits() === service &&
+      service.cachedUsageRevision() === revision &&
+      latest.automaticAccountFiveHourPercent === settings.automaticAccountFiveHourPercent &&
+      latest.automaticAccountWeeklyPercent === settings.automaticAccountWeeklyPercent &&
+      latest.proactiveSwitchFloors?.[provider] === settings.proactiveSwitchFloors?.[provider] &&
+      sameAutomaticSwitchSettings(provider, settings, latest, lane)
+    )
+  }
   if (!current()) {
     return
   }
@@ -204,7 +189,7 @@ export async function returnManagedAccount(
     cooldowns,
     now,
     recoveredIds,
-    activeAccount: { id: pending.activeId, home: home.path },
+    activeAccount: { id: activeId, home: home.path },
     affectedChats: [{ accountHome: home, model }],
     skipHistoryCheck: true
   })
@@ -212,11 +197,12 @@ export async function returnManagedAccount(
     return
   }
   const id = next.candidate.id
+  const position = ordered.findIndex((a) => a.id === id)
   const selected = await selection.selectHostAccountIfIdle(
     id,
     (idle) => {
-      if (!idle() || !current() || !eligible(id, Date.now())) {
-        throw new Error('Account return superseded')
+      if (!idle() || !current() || !eligible(position, Date.now())) {
+        throw new Error('Launch account selection superseded')
       }
     },
     true
@@ -225,11 +211,26 @@ export async function returnManagedAccount(
   if (
     selected?.activeAccountId === id &&
     lane.hostId(latest) === id &&
+    accountReturnEnabled(latest) &&
+    automaticAccountSwitchAfter(latest, provider) === floor &&
+    latest.automaticAccountFiveHourPercent === settings.automaticAccountFiveHourPercent &&
+    latest.automaticAccountWeeklyPercent === settings.automaticAccountWeeklyPercent &&
+    latest.providerAccountOrder?.[provider] === settings.providerAccountOrder?.[provider] &&
+    lane.accounts(latest) === lane.accounts(settings) &&
     latest.pendingAccountReturns?.[provider] === pending
   ) {
-    deps
-      .requireStore()
-      .updateSettings?.(accountReturnAfterMove(latest, provider, ordered, pending.activeId, id))
+    const source: AccountReturnSource | undefined = usage?.reached
+      ? {
+          id: activeId,
+          since: Date.now(),
+          proactive: true,
+          buckets: provider === 'claude' && isFableModel(model) ? ['all', 'c.fableWeekly'] : ['all']
+        }
+      : undefined
+    const patch = accountReturnAfterMove(latest, provider, ordered, activeId, id, source)
+    if (patch.pendingAccountReturns) {
+      deps.requireStore().updateSettings?.(patch)
+    }
   }
 }
 

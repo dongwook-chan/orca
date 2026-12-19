@@ -142,6 +142,8 @@ function handleRuntimeClientEventResponse(
     if (
       Array.isArray(message.keys) &&
       (message.keys.includes('automaticAccountSwitching') ||
+        message.keys.includes('automaticAccountFiveHourPercent') ||
+        message.keys.includes('automaticAccountWeeklyPercent') ||
         message.keys.includes('automaticAccountReturn') ||
         message.keys.includes('automaticAccountSwitchStrategy') ||
         message.keys.includes('pausedAccounts'))
