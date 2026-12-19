@@ -28549,6 +28549,8 @@
       "resultsStatus": "{{value0}} of {{value1}} accounts"
     },
     "automaticSwitch": {
+      "return": "Return to a higher-priority account",
+      "returnHelp": "After an automatic switch, use a recovered account for new work. Manual choices take priority. Excludes Antigravity.",
       "strategy": "Switching order",
       "rotation": "Rotate in order",
       "rotationHelp": "Start after the current account and wrap around to the top.",

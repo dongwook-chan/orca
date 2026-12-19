@@ -50,6 +50,7 @@ function AccountsSwitchFixture({
   initialEnabled: boolean
   initialStrategy?: AutomaticAccountSwitchStrategy
 }): React.JSX.Element {
+  const [returnOnRecovery, setReturn] = useState(false)
   const [strategy, setStrategy] = useState(initialStrategy)
   const [enabled, setEnabled] = useState(initialEnabled)
   const [activeId, setActiveId] = useState<string | null>('a1')
@@ -158,6 +159,8 @@ function AccountsSwitchFixture({
                   switching={{
                     enabled,
                     strategy,
+                    returnOnRecovery,
+                    saveReturn: async (on) => setReturn(on),
                     saveStrategy: async (value) => setStrategy(value),
                     save: async (on) => {
                       setEnabled(on)

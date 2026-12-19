@@ -15,6 +15,7 @@ export const managedDataAccountStateSchema = lazyZodSchema(() =>
         })
       )
       .max(64),
-    activeAccountId: z.uuid().nullable()
+    activeAccountId: z.uuid().nullable(),
+    automaticSelectionId: z.uuid().optional()
   })
 )

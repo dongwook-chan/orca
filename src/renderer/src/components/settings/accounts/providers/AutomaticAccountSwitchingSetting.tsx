@@ -29,6 +29,7 @@ const EMPTY_PAUSED_ACCOUNTS: PausedAccounts = {}
 
 type HostAutomaticSwitchState = {
   enabled: boolean
+  returnOnRecovery?: boolean
   strategy?: AutomaticAccountSwitchStrategy
   pausedAccounts?: PausedAccounts
 }
@@ -40,6 +41,9 @@ const readSetting = (settings: HostSettingsReply): HostAutomaticSwitchState | un
   }
   return {
     enabled,
+    returnOnRecovery: hostAcceptsSettingWrite(settings, 'automaticAccountReturn')
+      ? readHostOwnedSetting(settings, 'automaticAccountReturn')
+      : undefined,
     strategy: hostAcceptsSettingWrite(settings, 'automaticAccountSwitchStrategy')
       ? readHostOwnedSetting(settings, 'automaticAccountSwitchStrategy')
       : undefined,
@@ -82,6 +86,9 @@ export function useAutomaticAccountSwitching({
   }
   const remote = owner && setting.state === 'ready' ? setting.value : undefined
   const enabled = remote?.enabled ?? settings.automaticAccountSwitching === true
+  const returnOnRecovery = remote
+    ? remote.returnOnRecovery
+    : resolveHostOwnedSetting(settings, 'automaticAccountReturn')
   const strategy = remote
     ? remote.strategy
     : resolveHostOwnedSetting(settings, 'automaticAccountSwitchStrategy')
@@ -101,7 +108,7 @@ export function useAutomaticAccountSwitching({
             const nextMap: PausedAccounts = { ...pausedValue, [provider]: nextIds }
             const patch = { pausedAccounts: { [provider]: nextIds } }
             if (owner) {
-              void update(patch, { enabled, strategy, pausedAccounts: nextMap })
+              void update(patch, { enabled, strategy, returnOnRecovery, pausedAccounts: nextMap })
               return
             }
             const generation = ++localGenerationRef.current
@@ -121,6 +128,7 @@ export function useAutomaticAccountSwitching({
 
   const save = async (
     patch:
+      | { automaticAccountReturn: boolean }
       | { automaticAccountSwitching: boolean }
       | { automaticAccountSwitchStrategy: AutomaticAccountSwitchStrategy }
   ) => {
@@ -133,6 +141,8 @@ export function useAutomaticAccountSwitching({
   return {
     enabled,
     strategy,
+    returnOnRecovery,
+    saveReturn: (on: boolean) => save({ automaticAccountReturn: on }),
     pausedAccounts,
     save: (on: boolean) => save({ automaticAccountSwitching: on }),
     saveStrategy: (next: AutomaticAccountSwitchStrategy) =>
@@ -142,16 +152,17 @@ export function useAutomaticAccountSwitching({
 
 export function AutomaticAccountSwitchingSetting({
   label,
-  switching: { enabled, strategy, save: saveSetting, saveStrategy }
+  switching: { enabled, strategy, returnOnRecovery, saveReturn, save: saveSetting, saveStrategy }
 }: {
   label: string
   switching: Pick<
     NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>,
-    'enabled' | 'save' | 'strategy' | 'saveStrategy'
+    'enabled' | 'save' | 'strategy' | 'saveStrategy' | 'returnOnRecovery' | 'saveReturn'
   >
 }): React.JSX.Element {
   const t = useTranslate()
   const [saving, startTransition] = useTransition()
+  const returnLabel = t('accounts.automaticSwitch.return', 'Return to a higher-priority account')
   const strategyLabel = t('accounts.automaticSwitch.strategy', 'Switching order')
   const badge = t('auto.hooks.useSettingsNavigationMetadata.40d80bad8a', 'Beta')
   return (
@@ -226,6 +237,21 @@ export function AutomaticAccountSwitchingSetting({
                 </SelectContent>
               </Select>
             }
+          />
+        </SearchableSetting>
+      )}
+      {enabled && strategy === 'fixed' && returnOnRecovery !== undefined && (
+        <SearchableSetting title={returnLabel} forceVisible>
+          <SettingsSwitchRow
+            label={returnLabel}
+            ariaLabel={returnLabel}
+            description={t(
+              'accounts.automaticSwitch.returnHelp',
+              'After an automatic switch, use a recovered account for new work. Manual choices take priority. Excludes Antigravity.'
+            )}
+            checked={returnOnRecovery}
+            disabled={saving}
+            onChange={() => startTransition(() => saveReturn(!returnOnRecovery))}
           />
         </SearchableSetting>
       )}

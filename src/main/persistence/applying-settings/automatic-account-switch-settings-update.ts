@@ -31,6 +31,48 @@ export function applyAutomaticAccountSwitchSettingsUpdate(
   ) {
     delete updates.automaticAccountSwitchStrategy
   }
+  if ('automaticAccountReturn' in updates && typeof updates.automaticAccountReturn !== 'boolean') {
+    delete updates.automaticAccountReturn
+  }
+  const pending = current.pendingAccountReturns
+  if (pending && !('pendingAccountReturns' in updates)) {
+    const disabled =
+      requested.experimentalAccountSwitching === false ||
+      updates.automaticAccountSwitching === false ||
+      updates.automaticAccountReturn === false ||
+      updates.automaticAccountSwitchStrategy === 'rotation'
+    for (const provider of AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS) {
+      const entry = pending[provider]
+      if (!entry) {
+        continue
+      }
+      const floor = updates.automaticAccountSwitchFloors?.[provider]
+      const managed = provider === 'claude' || provider === 'codex' ? provider : undefined
+      const reordered =
+        managed &&
+        updates.providerAccountOrder &&
+        updates.providerAccountOrder[managed] !== current.providerAccountOrder?.[managed]
+      const roster = managed && updates[MANAGED_ROSTER_KEYS[managed]]
+      const replaced =
+        roster &&
+        [entry.activeId, ...entry.sources.map((s) => s.id)].some(
+          (id) =>
+            !sameAccountLogin(
+              current[MANAGED_ROSTER_KEYS[managed]].find((a) => a.id === id),
+              roster.find((a) => a.id === id)
+            )
+        )
+      if (
+        disabled ||
+        reordered ||
+        replaced ||
+        (floor !== undefined && floor !== current.automaticAccountSwitchFloors?.[provider])
+      ) {
+        updates.pendingAccountReturns ??= { ...pending }
+        delete updates.pendingAccountReturns[provider]
+      }
+    }
+  }
   const hasPausedWrite = 'pausedAccounts' in updates
   const hasRosterWrite =
     updates.claudeManagedAccounts !== undefined || updates.codexManagedAccounts !== undefined

@@ -128,6 +128,32 @@ const onProfile = (id: string): AgentSessionAccountHome => ({
 describe.skipIf(process.platform === 'win32')(
   'automatic profile switch for profile-store agents',
   () => {
+    it('returns only the automatically selected profile and keeps a manual re-selection', async () => {
+      const { service, state, run, adapter, limited } = await harness('opencode', openCodeProfiles)
+      state.settings = {
+        ...state.settings,
+        automaticAccountSwitchStrategy: 'fixed',
+        automaticAccountReturn: true
+      }
+      await run(onProfile(A))
+      expect(service.list('opencode').activeAccountId).toBe(C)
+      state.now = RESET
+      await adapter.returnForNewLaunch?.('openai/other')
+      expect(service.list('opencode').activeAccountId).toBe(C)
+      await Promise.all([
+        adapter.returnForNewLaunch?.('anthropic/model'),
+        adapter.returnForNewLaunch?.('anthropic/model')
+      ])
+      expect(service.list('opencode').activeAccountId).toBe(A)
+      expect(state.settings.pendingAccountReturns?.opencode).toBeUndefined()
+      await run([limited(onProfile(A), 'anthropic/model', 'chat-2', RESET + 60000)])
+      expect(service.list('opencode').activeAccountId).toBe(C)
+      await service.select('opencode', C)
+      state.now += 60000
+      await adapter.returnForNewLaunch?.('anthropic/model')
+      expect(service.list('opencode').activeAccountId).toBe(C)
+    })
+
     it('restarts fixed priority from the top after a failed login and keeps the model integration', async () => {
       const { service, state, run, adapter } = await harness('opencode', [
         ...openCodeProfiles,

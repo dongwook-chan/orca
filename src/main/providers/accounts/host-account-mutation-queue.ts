@@ -10,7 +10,10 @@ import { startSpan } from '../../observability/tracer'
 
 type FloorSettings = Pick<
   AutomaticAccountSwitchSettings,
-  'automaticAccountSwitchFloors' | 'accountCooldowns' | 'accountFallbackCooldowns'
+  | 'pendingAccountReturns'
+  | 'automaticAccountSwitchFloors'
+  | 'accountCooldowns'
+  | 'accountFallbackCooldowns'
 >
 type HostSelectionSettings = Partial<
   Pick<
@@ -71,11 +74,18 @@ export class HostAccountMutationQueue {
 
   /** A person's change (pick, add, sign in again, remove). When it leaves the host on another
    *  account, quota stops up to then no longer switch it: only a later stop may override it. */
-  person<T>(change: () => Promise<T>): Promise<T> {
+  person<T>(change: () => Promise<T>, explicitPick?: string | null): Promise<T> {
     return runKeyedSerializedOperation(this.queue, KEY, async () => {
       const before = hostSelectionId(this.provider, this.store.getSettings())
       try {
-        return await change()
+        const result = await change()
+        const settings = this.store.getSettings()
+        if (explicitPick === before && settings.pendingAccountReturns?.[this.provider]) {
+          const pendingAccountReturns = { ...settings.pendingAccountReturns }
+          delete pendingAccountReturns[this.provider]
+          this.store.updateSettings({ pendingAccountReturns })
+        }
+        return result
       } finally {
         const settings = this.store.getSettings()
         const picked = hostSelectionId(this.provider, settings)

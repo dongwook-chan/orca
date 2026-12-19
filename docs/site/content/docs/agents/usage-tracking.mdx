@@ -54,7 +54,13 @@ Turn on **Switch accounts automatically** in **Settings → Accounts** to choose
 - **Rotate in order** (default) starts after the current account and wraps around to the top.
 - **Fixed priority** starts at the top each time a limit triggers a switch. With A, B and C saved in that order and both alternatives equally eligible, a limit on B selects A. Rotation selects C.
 
-Both modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order does not switch accounts immediately or switch back when usage resets.
+Both modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order alone leaves the current account selected.
+
+With **Fixed priority**, turn on **Return to a higher-priority account** to let new work use an account that Orca automatically switched away from. This option is off by default on each host. For example, if A reaches a limit and Orca switches to B, the next eligible launch after A recovers selects A. Selecting an account yourself, changing the order or turning off either switch cancels pending returns. The return does not restart a running agent or resend a prompt.
+
+- For saved Claude and Codex accounts, new chats and host-planned agent terminals check the latest usage already available on that host. Orca waits for a fresh reading that confirms room in the affected windows and respects provider cooldowns. Missing usage or an expired estimate alone cannot trigger a return.
+- For OpenCode (including OpenCode 2) and Devin, new chats can return after a reset time reported by the provider. Orca ignores estimates and resets more than a day overdue. OpenCode checks the model integration.
+- Antigravity shares a login across sessions, so it stays on the fallback account. Resuming history and restoring terminals do not trigger a return.
 
 OpenCode, OpenCode 2 and Devin use the selected profile for new chats. The limited chat stays on its original profile.
 

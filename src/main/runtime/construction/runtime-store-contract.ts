@@ -168,6 +168,8 @@ export type RuntimeStore = {
     codexManagedAccounts?: GlobalSettings['codexManagedAccounts']
     codexShareHistoryAcrossAccounts?: GlobalSettings['codexShareHistoryAcrossAccounts']
     providerAccountOrder?: GlobalSettings['providerAccountOrder']
+    automaticAccountReturn?: GlobalSettings['automaticAccountReturn']
+    pendingAccountReturns?: GlobalSettings['pendingAccountReturns']
     automaticAccountSwitching?: GlobalSettings['automaticAccountSwitching']
     automaticAccountSwitchStrategy?: GlobalSettings['automaticAccountSwitchStrategy']
     pausedAccounts?: GlobalSettings['pausedAccounts']

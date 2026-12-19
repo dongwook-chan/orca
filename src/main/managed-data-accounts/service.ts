@@ -52,10 +52,7 @@ export class ManagedDataAccountService {
 
   list(provider: ManagedDataAccountProvider): ManagedDataAccountsState {
     const path = join(this.root, provider, 'accounts.json')
-    if (!existsSync(path)) {
-      return { accounts: [], activeAccountId: null }
-    }
-    return this.readState(path)
+    return existsSync(path) ? this.readState(path) : { accounts: [], activeAccountId: null }
   }
 
   add(
@@ -110,14 +107,17 @@ export class ManagedDataAccountService {
   select(
     provider: ManagedDataAccountProvider,
     accountId: string | null,
-    when?: (activeAccountId: string | null) => boolean
+    when?: (activeAccountId: string | null, state: ManagedDataAccountsState) => boolean,
+    automaticSelectionId?: string
   ): Promise<ManagedDataAccountsState> {
     return this.mutate(async () => {
       const state = this.list(provider)
-      const moves = when?.(state.activeAccountId) !== false
+      const { accounts } = state
+      const moves = when?.(state.activeAccountId, state) !== false
       const activeAccountId =
-        accountId === null ? null : this.requireAccount(provider, accountId).id
-      return moves ? this.persist(provider, { ...state, activeAccountId }) : state
+        accountId === null ? null : this.requireAccount(provider, accountId, state).id
+      const stamp = automaticSelectionId ? { automaticSelectionId } : {}
+      return moves ? this.persist(provider, { accounts, activeAccountId, ...stamp }) : state
     })
   }
 

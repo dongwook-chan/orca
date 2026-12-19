@@ -1,3 +1,4 @@
+import { loadPendingReturns } from '../../../providers/accounts/account-return-state'
 import { normalizeAgentDefaultSurface } from '../../../../shared/native-chat/settings/native-chat-providers'
 import { normalizeUsageLimitAutoContinueDefaultOn } from '../../../../shared/native-chat/settings/native-chat-usage-limit-auto-continue'
 import { normalizeNativeChatAppearanceSettings } from '../../../../shared/native-chat/settings/native-chat-appearance-settings'
@@ -236,6 +237,8 @@ export function normalizeLoadedGlobalSettings(
       seedDefaults: true
     }),
     allowedUncHosts: normalizeAllowedUncHosts(parsed.settings?.allowedUncHosts),
+    automaticAccountReturn: readHostOwnedSetting(parsed.settings ?? {}, 'automaticAccountReturn'),
+    pendingAccountReturns: loadPendingReturns(parsed.settings ?? {}),
     automaticAccountSwitchStrategy: readHostOwnedSetting(
       parsed.settings ?? {},
       'automaticAccountSwitchStrategy'

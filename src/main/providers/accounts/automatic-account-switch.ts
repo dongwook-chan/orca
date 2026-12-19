@@ -1,3 +1,4 @@
+import { rememberManagedMove } from './managed-account-return'
 import type { OrderedAccountProvider } from '../../../shared/agent-accounts/provider-account-order'
 import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import {
@@ -8,8 +9,7 @@ import { getManagedAccountDisplayName } from '../../../shared/agent-accounts/man
 import * as cdCodec from '../../../shared/agent-accounts/account-cooldown-codec'
 import {
   automaticAccountSwitchAfter,
-  readAutomaticAccountSwitchHandledCuts,
-  type AutomaticAccountSwitchSettings
+  readAutomaticAccountSwitchHandledCuts
 } from '../../../shared/settings/host-owned-settings'
 import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
 import { CLAUDE_NON_SUBSCRIPTION_ENV } from '../../claude/structured/lifecycle/claude-structured-acquisition-message'
@@ -28,6 +28,8 @@ import { recordManagedSourceCooldowns } from './automatic-switch-source-recordin
 import { claudeRecoveryLogin } from './next-account-sign-in'
 import { resolveNextHostAccountLogged } from './next-account-resolution'
 import {
+  type AccountSwitchStatePatch,
+  type HostAutomaticAccountSwitchRequest,
   MANAGED_ACCOUNT_LANES,
   provenManagedSwitchCooldown,
   type AutomaticAccountSwitchCut,
@@ -55,16 +57,11 @@ import {
 
 export { sameAutomaticSwitchSettings, type AccountSwitchSettings, type ManagedAccountLane }
 export type { AutomaticAccountSwitchCut }
-export type AutomaticAccountSwitchRequest = {
-  provider: OrderedAccountProvider
-  cuts: readonly AutomaticAccountSwitchCut[]
-  isCurrent: (cut: AutomaticAccountSwitchCut) => boolean
-  commitAtCut: <T>(cut: AutomaticAccountSwitchCut, run: () => Promise<T>) => Promise<T | undefined>
-}
-export type AccountSwitchStatePatch = Pick<
-  AutomaticAccountSwitchSettings,
-  'accountCooldowns' | 'automaticAccountSwitchHandledCuts' | 'accountFallbackCooldowns'
->
+export type AutomaticAccountSwitchRequest = Omit<
+  HostAutomaticAccountSwitchRequest,
+  'provider' | 'hostId'
+> & { provider: OrderedAccountProvider }
+export type { AccountSwitchStatePatch }
 export { MANAGED_ACCOUNT_LANES }
 type Deps = {
   lane: ManagedAccountLane
@@ -268,6 +265,7 @@ export async function switchAccountAfterLimit(
         if (!moved) {
           return undefined
         }
+        rememberManagedMove(deps, settings, next.candidate.id, covered || onward ? [] : affected)
         return {
           ...trigger,
           ...(onwardFrom ? { movedFrom: onwardFrom } : {}),

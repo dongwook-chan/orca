@@ -1,3 +1,4 @@
+import type { AutomaticAccountSwitchSettings } from '../../../shared/settings/host-owned-settings'
 import * as codec from '../../../shared/agent-accounts/account-cooldown-codec'
 import type { AccountQuotaDemand } from '../../../shared/agent-accounts/next-account-in-order'
 import type { AgentSessionUsageLimit } from '../../../shared/agent-session/failures/agent-session-usage-limit'
@@ -234,6 +235,7 @@ export type AutomaticSwitchAdapter = {
     now: number
   ): number | null | undefined
   label: string
+  returnForNewLaunch?(model?: string): Promise<void>
   after(): number
   idle(): boolean
   stateKey(now: number): string
@@ -273,3 +275,11 @@ export type AutomaticSwitchAdapter = {
     request: HostAutomaticAccountSwitchRequest
   ): Promise<AutomaticAccountSwitchResult | undefined>
 }
+
+export type AccountSwitchStatePatch = Pick<
+  AutomaticAccountSwitchSettings,
+  | 'pendingAccountReturns'
+  | 'accountCooldowns'
+  | 'automaticAccountSwitchHandledCuts'
+  | 'accountFallbackCooldowns'
+>

@@ -4,6 +4,7 @@ import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { HOST_OWNED_INTEGRATIONS, type HostOwnedIntegration } from './host-owned-integrations'
 import { AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS } from '../agent-accounts/automatic-switch-providers'
 import {
+  readAutomaticAccountSwitchHandledCuts,
   finiteTimestamp,
   mergeAutomaticAccountSwitchHandledCuts
 } from './automatic-switch-walk-cuts'
@@ -36,7 +37,21 @@ export type AutomaticAccountSwitchHandledCuts = Partial<
   Record<AutomaticAccountSwitchProvider, string[]>
 >
 export type AutomaticAccountSwitchFloors = Partial<Record<AutomaticAccountSwitchProvider, number>>
+export type AccountReturnSource = {
+  id: string
+  since: number
+  resetAt?: number
+  integration?: string
+  buckets?: string[]
+}
+export type PendingAccountReturn = {
+  activeId: string
+  sources: AccountReturnSource[]
+  profileSelectionId?: string
+}
 export type AutomaticAccountSwitchSettings = {
+  automaticAccountReturn?: boolean
+  pendingAccountReturns?: Partial<Record<AutomaticAccountSwitchProvider, PendingAccountReturn>>
   automaticAccountSwitching?: AutomaticAccountSwitching
   automaticAccountSwitchStrategy?: AutomaticAccountSwitchStrategy
   accountCooldowns?: AccountCooldowns
@@ -85,26 +100,6 @@ export function dismissAutomaticAccountSwitchCuts(
   }
   return { automaticAccountSwitchFloors: floors }
 }
-export function readAutomaticAccountSwitchHandledCuts(
-  settings: Pick<AutomaticAccountSwitchSettings, 'automaticAccountSwitchHandledCuts'>,
-  provider: AutomaticAccountSwitchProvider
-): Set<string> {
-  const raw = settings.automaticAccountSwitchHandledCuts?.[provider]
-  return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
-}
-export function restoreAutomaticAccountSwitchProviderMap<T>(
-  current: Partial<Record<AutomaticAccountSwitchProvider, T>> | undefined,
-  provider: AutomaticAccountSwitchProvider,
-  previous: T | undefined
-): Partial<Record<AutomaticAccountSwitchProvider, T>> | undefined {
-  const next = { ...current }
-  if (previous === undefined) {
-    delete next[provider]
-  } else {
-    next[provider] = previous
-  }
-  return Object.keys(next).length > 0 ? next : undefined
-}
 export function nextAutomaticAccountSwitchState(
   settings: AutomaticAccountSwitchSettings,
   provider: AutomaticAccountSwitchProvider,
@@ -149,6 +144,7 @@ const HostOwnedSettingsSchema = z.object({
   providerAccountOrder: ProviderAccountOrderSchema,
   automaticAccountSwitching: z.boolean(),
   automaticAccountSwitchStrategy: SwitchStrategySchema,
+  automaticAccountReturn: z.boolean(),
   pausedAccounts: PausedAccountsSchema,
   deleteChatHistoryWithWorkspace: z.boolean(),
   deleteOrcaChatsWithWorkspace: z.boolean(),
@@ -197,6 +193,7 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
   providerAccountOrder: {},
   automaticAccountSwitching: false,
   automaticAccountSwitchStrategy: 'rotation',
+  automaticAccountReturn: false,
   pausedAccounts: {},
   deleteChatHistoryWithWorkspace: false,
   deleteOrcaChatsWithWorkspace: false,

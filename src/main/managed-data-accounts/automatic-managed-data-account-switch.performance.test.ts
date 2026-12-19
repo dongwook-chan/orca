@@ -25,9 +25,14 @@ afterEach(() => {
 })
 
 // Selecting a profile writes owner-only metadata, which needs the Windows ACL addon CI lacks.
-it.skipIf(process.platform === 'win32')(
-  'reads the profile list once per switch pass and never for the sweep stamp',
-  async () => {
+it.skipIf(process.platform === 'win32').each([
+  { chats: CHATS, autoReturn: false, reads: 2 },
+  { chats: CHATS * 10, autoReturn: false, reads: 2 },
+  { chats: CHATS, autoReturn: true, reads: 3 },
+  { chats: CHATS * 10, autoReturn: true, reads: 3 }
+])(
+  'reads the profile list $reads times for $chats chats with auto-return=$autoReturn and never for the sweep stamp',
+  async ({ chats, autoReturn, reads }) => {
     const ids = Array.from(
       { length: PROFILES },
       (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
@@ -59,6 +64,10 @@ it.skipIf(process.platform === 'win32')(
     }
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the adapter reads only the switch fields set here.
     let settings = { automaticAccountSwitching: true } as AccountSwitchSettings
+    if (autoReturn) {
+      settings.automaticAccountSwitchStrategy = 'fixed'
+      settings.automaticAccountReturn = true
+    }
     const adapter = createManagedDataSwitchAdapter('devin', 'Devin', {
       settings: () => settings,
       saveState: (patch) => {
@@ -68,7 +77,7 @@ it.skipIf(process.platform === 'win32')(
       stateKey: (_now, extra) => extra,
       now: () => NOW
     })
-    const cuts: AutomaticAccountSwitchCut[] = Array.from({ length: CHATS }, (_, i) => ({
+    const cuts: AutomaticAccountSwitchCut[] = Array.from({ length: chats }, (_, i) => ({
       id: `chat-${i}`,
       cut: {
         turnItemId: `turn-${i}`,
@@ -84,7 +93,7 @@ it.skipIf(process.platform === 'win32')(
     adapter.stateKey(NOW)
     expect(counts).toEqual({ list: 0, environmentForAccount: 0 })
 
-    await adapter.switch({
+    const result = await adapter.switch({
       provider: 'devin',
       hostId: 'local',
       cuts,
@@ -92,9 +101,16 @@ it.skipIf(process.platform === 'win32')(
       commitAtCut: (_cut, run) => run()
     })
 
-    // One read for the pass, two inside the selection itself; none per chat or per profile.
-    expect(counts.list).toBe(3)
+    // One read for the pass, one for selection and only with auto-return one to verify the UUID.
+    expect(counts.list).toBe(reads)
     expect(counts.environmentForAccount).toBe(PROFILES)
+    expect(result && 'reasons' in result && result.reasons[0]?.profiles?.to).toBe(ids[2])
+    const pending = settings.pendingAccountReturns?.devin
+    if (autoReturn) {
+      expect(pending).toMatchObject({ activeId: ids[2], profileSelectionId: expect.any(String) })
+    } else {
+      expect(pending).toBeUndefined()
+    }
   }
 )
 

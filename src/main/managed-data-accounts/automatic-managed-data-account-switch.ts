@@ -1,3 +1,13 @@
+import { randomUUID } from 'node:crypto'
+import {
+  accountReturnAfterMove,
+  accountReturnEnabled
+} from '../providers/accounts/account-return-state'
+import {
+  hopProfileAfterSignOut,
+  returnProfileForLaunch,
+  profileReturnSource
+} from './profile-account-return'
 import { accountSwitchCandidates } from '../../shared/agent-accounts/next-account-in-order'
 import type {
   ManagedDataAccountProvider,
@@ -71,6 +81,11 @@ export function createManagedDataSwitchAdapter(
     after: () => automaticAccountSwitchAfter(deps.settings(), provider),
     idle: () => true,
     stateKey: (now) => deps.stateKey(now, `:${profileRevision()}`),
+    returnForNewLaunch: async (model) => {
+      if (!moving && (await returnProfileForLaunch(provider, deps, model))) {
+        onward = undefined
+      }
+    },
     switch: async ({ cuts, isCurrent, commitAtCut }) => {
       profileRevision()
       let settings = deps.settings()
@@ -215,12 +230,21 @@ export function createManagedDataSwitchAdapter(
         // Counted only when this switch made the move: a person who already picked the target
         // leaves `applied` false. A pause or switch-off that lands while it waits still wins.
         let applied = false
+        const selectionId = accountReturnEnabled(settings) ? randomUUID() : undefined
         await service
-          .select(provider, target.id, (current) => {
-            applied = current === active.id && stillWanted()
-            moving = applied
-            return applied
-          })
+          .select(
+            provider,
+            target.id,
+            (current, live) => {
+              applied =
+                current === active.id &&
+                (!selectionId || live.automaticSelectionId === state.automaticSelectionId) &&
+                stillWanted()
+              moving = applied
+              return applied
+            },
+            selectionId
+          )
           .finally(() => {
             moving = false
           })
@@ -228,9 +252,28 @@ export function createManagedDataSwitchAdapter(
           onward = { to: target.id, ...(integration ? { integration } : {}), hops: 0 }
           // Recorded after the move: a crash in between leaves the limited chat on a profile the
           // selection already left, which the next pass records as cooling.
-          deps.saveState(
-            nextAutomaticAccountSwitchState(
-              deps.settings(),
+          const latest = deps.settings()
+          const arm =
+            selectionId &&
+            sameAutomaticSwitchSettings(provider, settings, latest) &&
+            service.list(provider).automaticSelectionId === selectionId
+          const previous = latest.pendingAccountReturns?.[provider]
+          const canCarry = previous?.profileSelectionId === state.automaticSelectionId
+          const pending = arm
+            ? accountReturnAfterMove(
+                latest,
+                provider,
+                state.accounts,
+                canCarry ? active.id : null,
+                target.id,
+                profileReturnSource(onActive, active.id, now, resetAt, integration),
+                selectionId
+              )
+            : {}
+          deps.saveState({
+            ...pending,
+            ...nextAutomaticAccountSwitchState(
+              latest,
               provider,
               active.id,
               resetAt,
@@ -238,13 +281,12 @@ export function createManagedDataSwitchAdapter(
               deps.now(),
               limits
             )
-          )
+          })
         }
         return applied
       })
       return moved ? { reasons: staysOn([...onActive, ...stays], target.label) } : undefined
     },
-    // A profile this switch moved to failed to sign in: move on to the next one, at most 3 times.
     signedIn: (id) => {
       if (onward?.to.toLowerCase() === id.toLowerCase()) {
         onward = undefined
@@ -253,54 +295,20 @@ export function createManagedDataSwitchAdapter(
     // A profile this switch moved to failed to sign in: move on to the next one, at most 3 times.
     hopAfterSignOut: async (id) => {
       const from = onward
-      const settings = deps.settings()
-      if (
-        from?.to.toLowerCase() !== id.toLowerCase() ||
-        automaticAccountSwitchAfter(settings, provider) === Infinity
-      ) {
+      if (!from || from.to.toLowerCase() !== id.toLowerCase()) {
         return
       }
-      const service = deps.service()
-      const state = service.list(provider)
-      if (
-        !state.accounts.some((account) => account.id === from.to) ||
-        state.activeAccountId !== from.to ||
-        from.hops >= Math.min(3, state.accounts.length - 1)
-      ) {
-        return
-      }
-      const cooldowns = settings.accountCooldowns?.[provider] ?? {}
-      const paused = readPausedAccountIds(settings, provider)
-      const now = deps.now()
-      const next = accountSwitchCandidates(
-        state.accounts,
-        from.to,
-        settings.automaticAccountSwitchStrategy
-      ).find(
-        (account) =>
-          !paused.has(account.id) &&
-          account.signedOutAt === undefined &&
-          !((cooldowns[account.id] ?? 0) > now) &&
-          (!from.integration || account.integrations.includes(from.integration))
+      const next = await hopProfileAfterSignOut(
+        provider,
+        deps,
+        from,
+        () => onward === from,
+        (value) => {
+          moving = value
+        }
       )
-      if (!next) {
-        return
-      }
-      let applied = false
-      await service
-        .select(provider, next.id, (current) => {
-          applied =
-            onward === from &&
-            current === from.to &&
-            sameAutomaticSwitchSettings(provider, settings, deps.settings())
-          moving = applied
-          return applied
-        })
-        .finally(() => {
-          moving = false
-        })
       if (onward === from) {
-        onward = applied ? { ...from, to: next.id, hops: from.hops + 1 } : undefined
+        onward = next === null ? undefined : (next ?? from)
       }
     }
   }

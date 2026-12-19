@@ -15,6 +15,7 @@ import { buildRuntimeClientSettingsPatch } from '../runtime/client/settings/runt
 import {
   AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS,
   automaticAccountSwitchAfter,
+  hostAcceptsSettingWrite,
   projectHostOwnedSettings
 } from '../../shared/settings/host-owned-settings'
 import { closeTestStores, createStore, testState, writeDataFile } from './persistence-test-harness'
@@ -198,6 +199,44 @@ describe('provider account order', () => {
     const afterOptOut = projectHostOwnedSettings(optedIn.getSettings())
     expect(afterOptOut.experimentalAccountSwitching).toBe(false)
     expect(afterOptOut.hostSettingWrites).not.toContain('experimentalAccountSwitching')
+  })
+
+  it('keeps a return across restart but never revives it after an opt-out', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: {
+        claudeManagedAccounts: [claude('a'), claude('b')],
+        activeClaudeManagedAccountId: 'b'
+      }
+    })
+    const store = createStore()
+    expect(projectHostOwnedSettings(store.getSettings()).automaticAccountReturn).toBe(false)
+    expect(
+      hostAcceptsSettingWrite(
+        { hostSettingWrites: ['automaticAccountSwitchStrategy'] },
+        'automaticAccountReturn'
+      )
+    ).toBe(false)
+    const pendingAccountReturns = {
+      claude: { activeId: 'b', sources: [{ id: 'a', since: 123, buckets: ['session'] }] }
+    }
+    expect(SettingsUpdate.safeParse({ pendingAccountReturns }).success).toBe(false)
+    store.updateSettings({
+      automaticAccountSwitching: true,
+      automaticAccountSwitchStrategy: 'fixed',
+      automaticAccountReturn: true,
+      pendingAccountReturns
+    })
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(reopened.getSettings().pendingAccountReturns).toEqual(pendingAccountReturns)
+    expect(projectHostOwnedSettings(reopened.getSettings())).toMatchObject({
+      automaticAccountReturn: true
+    })
+    reopened.updateSettings({ automaticAccountReturn: false })
+    reopened.updateSettings({ automaticAccountReturn: true })
+    expect(reopened.getSettings().pendingAccountReturns?.claude).toBeUndefined()
   })
 
   it('persists the host strategy independently of legacy switching opt-outs', async () => {

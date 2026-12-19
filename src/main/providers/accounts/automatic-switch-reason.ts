@@ -45,6 +45,8 @@ export function sameAutomaticSwitchSettings(
   }
   const shared =
     latest.automaticAccountSwitching === before.automaticAccountSwitching &&
+    latest.automaticAccountReturn === before.automaticAccountReturn &&
+    latest.pendingAccountReturns?.[provider] === before.pendingAccountReturns?.[provider] &&
     latest.automaticAccountSwitchStrategy === before.automaticAccountSwitchStrategy &&
     automaticAccountSwitchAfter(latest, provider) ===
       automaticAccountSwitchAfter(before, provider) &&

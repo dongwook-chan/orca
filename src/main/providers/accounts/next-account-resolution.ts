@@ -128,6 +128,7 @@ export async function resolveNextHostAccount(input: {
   launchEnv: NodeJS.ProcessEnv
   activeAccount: { id: string | null; home: string; coveredBySystemDefault?: boolean }
   affectedChats: readonly RecoveryHistorySubject[]
+  recoveredIds?: ReadonlySet<string>
   skipHistoryCheck?: boolean
   now: number
   assertCurrent?: () => void
@@ -215,6 +216,9 @@ export async function resolveNextHostAccount(input: {
 
   for (const account of candidates) {
     input.assertCurrent?.()
+    if (input.recoveredIds && !input.recoveredIds.has(account.id)) {
+      continue
+    }
     const block = switchDestinationBlock(account, paused)
     if (block === 'other-runtime' || (provider === 'claude' && router === undefined)) {
       continue
@@ -235,7 +239,7 @@ export async function resolveNextHostAccount(input: {
             covered: false
           }
         : await readClaudeLogin?.(account)
-    if (!login) {
+    if (!login || (input.recoveredIds && login.covered)) {
       skip(account, 'notSignedIn')
       continue
     }
@@ -270,7 +274,7 @@ export async function resolveNextHostAccount(input: {
       return picked
     }
   }
-  for (const { account, login, latest } of unknown) {
+  for (const { account, login, latest } of input.recoveredIds ? [] : unknown) {
     input.assertCurrent?.()
     const picked = await admit(account, login, latest)
     if (picked) {

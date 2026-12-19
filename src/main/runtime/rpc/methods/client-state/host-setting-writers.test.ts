@@ -178,6 +178,7 @@ it('withholds skill publishing on a host with no skill service', async () => {
 
 it.each([
   { patch: { pausedAccounts: { claude: ['c1'] } } },
+  { patch: { automaticAccountReturn: true } },
   { patch: { automaticAccountSwitchStrategy: 'fixed' } }
 ])('restricts automatic switching writes to desktop callers for $patch', async ({ patch }) => {
   const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
