@@ -99,7 +99,7 @@ export function limitProjector(
       adapter.after(),
       JSON.stringify(settings.reserveAccounts?.[provider]),
       JSON.stringify(settings.confirmedAccountStops?.[provider]),
-      settings.automaticAccountSwitchStrategy === 'fixed'
+      settings.automaticAccountSwitchStrategy
     ]
     let next = Infinity
     const deadline = (at: number) => {
@@ -142,6 +142,9 @@ export function limitProjector(
       const lane = provider
       const model = scope === 'fable' ? 'fableWeekly' : undefined
       const readings = readObserved(lane)
+      if (settings.automaticAccountSwitchStrategy === 'weekly-reset') {
+        tuple.push(settings.automaticAccountFiveHourPercent, settings.automaticAccountWeeklyPercent)
+      }
       const selected = hostSelectionId(lane, settings)
       const system = latestAccountReading(readings, null)
       const target = (id: string | null) => {

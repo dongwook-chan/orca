@@ -48,6 +48,7 @@ export const getAutomaticSwitchSearchEntry = createLocalizedCatalog(() => ({
     translate('accounts.automaticSwitch.return', 'Return to a higher-priority account'),
     translate('accounts.automaticSwitch.strategy', 'Switching order'),
     translate('accounts.automaticSwitch.rotation', 'Rotate in order'),
-    translate('accounts.automaticSwitch.fixed', 'Fixed priority')
+    translate('accounts.automaticSwitch.fixed', 'Fixed priority'),
+    translate('accounts.automaticSwitch.weeklyReset', 'Soonest weekly reset')
   ]
 }))

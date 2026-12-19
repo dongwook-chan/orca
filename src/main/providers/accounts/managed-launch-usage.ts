@@ -98,10 +98,11 @@ export function confirmsReturn(
 type Account = ClaudeManagedAccount | CodexManagedAccount
 const NO_PAUSED_ACCOUNTS = new Set<string>()
 
-function knownWindow(
+export function knownWindow(
   window: RateLimitWindow | null | undefined,
   minutes: number,
-  now: number
+  now: number,
+  observedAt: number
 ): window is RateLimitWindow {
   return (
     !!window &&
@@ -113,7 +114,47 @@ function knownWindow(
     window.resetsAt !== null &&
     Number.isSafeInteger(window.resetsAt) &&
     window.resetsAt > now &&
-    window.resetsAt <= now + (minutes + 1) * 60_000
+    window.resetsAt <= observedAt + (minutes + 1) * 60_000
+  )
+}
+
+export function trustedLaunchReading(
+  provider: OrderedAccountProvider,
+  account: Account,
+  reading: ProviderRateLimits | null,
+  now: number
+): reading is ProviderRateLimits {
+  const metadata = reading?.usageMetadata
+  const slot = metadata?.readingAccount
+  return !(
+    reading?.provider !== provider ||
+    reading.status !== 'ok' ||
+    reading.error !== null ||
+    slot?.accountId !== account.id ||
+    slot.runtime !== 'host' ||
+    slot.wslDistro !== null ||
+    (metadata?.attemptedAccount &&
+      (metadata.attemptedAccount.wslDistro !== null ||
+        !isSameUsageSlot(slot, metadata.attemptedAccount))) ||
+    metadata?.lastSuccessfulSource === 'live-session' ||
+    metadata?.source === 'live-session' ||
+    metadata?.failureKind ||
+    metadata?.authFailureAccount ||
+    metadata?.signedOutAt !== undefined ||
+    metadata?.apiKeyBilling ||
+    metadata?.unverifiableOwner ||
+    metadata?.ownerNotSetUp ||
+    (provider === 'claude' &&
+      metadata?.authProvenance !== undefined &&
+      metadata.authProvenance !== `profile:${account.id}`) ||
+    metadata?.unsupportedUsage ||
+    !Number.isSafeInteger(reading.updatedAt) ||
+    reading.updatedAt > now ||
+    now - reading.updatedAt > STALE_THRESHOLD_MS ||
+    !Number.isFinite(account.lastAuthenticatedAt) ||
+    reading.updatedAt < Math.max(account.createdAt, account.lastAuthenticatedAt) ||
+    (account.signedOutAt !== undefined && account.signedOutAt >= account.lastAuthenticatedAt) ||
+    switchDestinationBlock(account, NO_PAUSED_ACCOUNTS)
   )
 }
 
@@ -126,40 +167,17 @@ export function launchUsage(
   now: number,
   source?: AccountReturnSource
 ) {
-  const metadata = reading?.usageMetadata
-  const slot = metadata?.readingAccount
   if (
-    reading?.provider !== provider ||
-    reading.status !== 'ok' ||
-    reading.error !== null ||
-    slot?.accountId !== account.id ||
-    slot.runtime !== 'host' ||
-    slot.wslDistro !== null ||
-    (metadata?.attemptedAccount && !isSameUsageSlot(slot, metadata.attemptedAccount)) ||
-    metadata?.lastSuccessfulSource === 'live-session' ||
-    metadata?.source === 'live-session' ||
-    metadata?.failureKind ||
-    metadata?.authFailureAccount ||
-    metadata?.signedOutAt !== undefined ||
-    metadata?.apiKeyBilling ||
-    metadata?.unverifiableOwner ||
-    metadata?.unsupportedUsage ||
-    !Number.isSafeInteger(reading.updatedAt) ||
-    reading.updatedAt > now ||
-    now - reading.updatedAt > STALE_THRESHOLD_MS ||
-    !Number.isFinite(account.lastAuthenticatedAt) ||
-    reading.updatedAt < account.lastAuthenticatedAt ||
-    (account.signedOutAt !== undefined && account.signedOutAt >= account.lastAuthenticatedAt) ||
-    switchDestinationBlock(account, NO_PAUSED_ACCOUNTS) ||
-    !knownWindow(reading.session, 300, now) ||
-    !knownWindow(reading.weekly, 10080, now)
+    !trustedLaunchReading(provider, account, reading, now) ||
+    !knownWindow(reading.session, 300, now, reading.updatedAt) ||
+    !knownWindow(reading.weekly, 10080, now, reading.updatedAt)
   ) {
     return undefined
   }
   const session = reading.session.usedPercent
   let weekly = reading.weekly.usedPercent
   if (needsFableUsage(provider, model, source)) {
-    if (!knownWindow(reading.fableWeekly, 10080, now)) {
+    if (!knownWindow(reading.fableWeekly, 10080, now, reading.updatedAt)) {
       return undefined
     }
     weekly = Math.max(weekly, reading.fableWeekly.usedPercent)

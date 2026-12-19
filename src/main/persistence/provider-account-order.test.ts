@@ -335,6 +335,31 @@ describe('provider account order', () => {
     expect(reopened.getSettings().pendingAccountReturns?.claude).toBeUndefined()
   })
 
+  it('clears a pending fixed return when weekly order is saved and reopened', async () => {
+    const store = createStore()
+    store.updateSettings({
+      automaticAccountSwitching: true,
+      automaticAccountSwitchStrategy: 'fixed',
+      automaticAccountReturn: true,
+      pendingAccountReturns: { codex: { activeId: 'b', sources: [{ id: 'a', since: 1 }] } }
+    })
+    const patch = SettingsUpdate.parse({ automaticAccountSwitchStrategy: 'weekly-reset' })
+    store.updateSettings(
+      buildRuntimeClientSettingsPatch(store.getSettings(), patch, process.platform)
+    )
+    expect(store.getSettings().pendingAccountReturns?.codex).toBeUndefined()
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(projectHostOwnedSettings(reopened.getSettings())).toMatchObject({
+      automaticAccountSwitchStrategy: 'weekly-reset',
+      supportsWeeklyResetOrder: true
+    })
+    expect(SettingsUpdate.safeParse({ supportsWeeklyResetOrder: true }).success).toBe(false)
+    reopened.updateSettings({ automaticAccountSwitchStrategy: 'fixed' })
+    expect(reopened.getSettings().pendingAccountReturns?.codex).toBeUndefined()
+  })
+
   it('persists the host strategy independently of legacy switching opt-outs', async () => {
     writeDataFile({
       schemaVersion: 1,

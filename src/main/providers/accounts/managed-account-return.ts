@@ -1,3 +1,5 @@
+import { weeklyResetOrder } from './weekly-reset-order'
+import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
 import { regularFirst, isReserve } from '../../../shared/settings/reserve-accounts'
 import { hostCooldownPayer } from '../../../shared/agent-accounts/account-cooldown-codec'
 import { isLegacyAgentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
@@ -12,7 +14,7 @@ import {
 } from '../../../shared/agent-accounts/next-account-in-order'
 import {
   automaticAccountSwitchAfter,
-  proactiveSwitchEnabled,
+  usageSelectionEnabled,
   finiteTimestamp,
   type AccountReturnSource
 } from '../../../shared/settings/host-owned-settings'
@@ -50,14 +52,15 @@ export async function returnManagedAccount(
   compatible = () => true
 ): Promise<void> {
   const settings = deps.settings()
-  const proactive = proactiveSwitchEnabled(settings)
+  const weekly = settings.automaticAccountSwitchStrategy === 'weekly-reset'
+  const usageSelection = usageSelectionEnabled(settings)
   const lane = MANAGED_ACCOUNT_LANES[provider]
   const activeId = lane.hostId(settings)
   const saved = settings.pendingAccountReturns?.[provider]
   const pending = accountReturnEnabled(settings) && saved?.activeId === activeId ? saved : undefined
   const selection = deps.hostAccountSelection(provider)
   const service = deps.usageRateLimits()
-  if (!activeId || (!pending && !proactive) || !selection?.accountMutationIdle() || !service) {
+  if (!activeId || (!pending && !usageSelection) || !selection?.accountMutationIdle() || !service) {
     return
   }
   const now = Date.now()
@@ -77,13 +80,13 @@ export async function returnManagedAccount(
   if (!active || ordered.length < 2) {
     return
   }
-  const observations = service.cachedAccountUsage(provider, !proactive)
+  const observations = service.cachedAccountUsage(provider, !usageSelection)
   const revision = service.cachedUsageRevision()
   const cooldowns = effectiveProviderCooldowns(settings, provider, observations, now)
   const floor = automaticAccountSwitchAfter(settings, provider)
   const demand = deriveAccountQuotaDemand({ provider, model })
   const selectionFloor = finiteTimestamp(settings.proactiveSwitchFloors?.[provider])
-  const activeReading = proactive ? service.usageReading(provider) : null
+  const activeReading = usageSelection ? service.usageReading(provider) : null
   const currentUsage = (at: number) => {
     if (
       !activeReading ||
@@ -95,9 +98,19 @@ export async function returnManagedAccount(
     return launchUsage(settings, provider, active, activeReading, model, at)
   }
   const usage = currentUsage(now)
-  if (proactive && (!usage || (!usage.reached && !pending))) {
+  if (usageSelection && (!usage || (!weekly && !usage.reached && !pending))) {
     return
   }
+  const weeklyOrder = weekly
+    ? weeklyResetOrder(
+        settings,
+        provider,
+        ordered,
+        (id) => latestAccountReading(observations, id),
+        demand.scope === 'fable',
+        now
+      )
+    : undefined
   const eligible = (position: number, at: number) => {
     const account = ordered[position]
     if (isReserve(settings, provider, account)) {
@@ -106,17 +119,18 @@ export async function returnManagedAccount(
     const id = account.id
     const source = pending?.sources.find((s) => s.id === id)
     const reading = latestAccountReading(observations, id)
-    if (proactive) {
+    if (usageSelection) {
       const from = currentUsage(at)
       const to = launchUsage(settings, provider, account, reading, model, at, source)
       if (
+        (weeklyOrder && at >= (weeklyOrder.validUntil(id) ?? 0)) ||
         !from ||
         !to ||
         to.reached ||
         to.peak >= 100 ||
         ((from.reached || source?.proactive) && to.peak >= from.peak) ||
         !reading ||
-        reading.updatedAt <= selectionFloor
+        reading.updatedAt <= (weekly ? Math.max(selectionFloor, floor) : selectionFloor)
       ) {
         return false
       }
@@ -124,14 +138,14 @@ export async function returnManagedAccount(
     if (source) {
       if (
         position >= index ||
-        (source.proactive && !proactive) ||
+        (source.proactive && !usageSelection) ||
         source.since <= floor ||
         source.since < account.lastAuthenticatedAt ||
         !confirmsReturn(provider, source, reading, model, at)
       ) {
         return false
       }
-    } else if (!usage?.reached) {
+    } else if (!weekly && !usage?.reached) {
       return false
     }
     return (
@@ -146,6 +160,16 @@ export async function returnManagedAccount(
   const recoveredIds = new Set(
     ordered.filter((_, position) => position !== index && eligible(position, now)).map((a) => a.id)
   )
+  if (
+    weeklyOrder &&
+    !readPausedAccountIds(settings, provider).has(activeId) &&
+    eligible(index, now)
+  ) {
+    const activeRank = weeklyOrder.ids.indexOf(activeId)
+    for (const id of weeklyOrder.ids.slice(activeRank)) {
+      recoveredIds.delete(id)
+    }
+  }
   if (!recoveredIds.size) {
     return
   }
@@ -161,7 +185,7 @@ export async function returnManagedAccount(
     !home ||
     !isLegacyAgentSessionAccountHome(home) ||
     (provider === 'claude' && (await hasClaudeNonSubscriptionSettingsEnv(home.path))) ||
-    (proactive && !(await matchesLaunchLogin(active, home.path, launchEnv, now)))
+    (usageSelection && !(await matchesLaunchLogin(active, home.path, launchEnv, now)))
   ) {
     return
   }
@@ -169,10 +193,11 @@ export async function returnManagedAccount(
     const latest = deps.settings()
     return (
       Date.now() < deadline &&
-      (!proactive || compatible()) &&
+      (!usageSelection || compatible()) &&
       deps.hostAccountSelection(provider) !== undefined &&
       deps.usageRateLimits() === service &&
       service.cachedUsageRevision() === revision &&
+      (!weekly || service.usageReading(provider) === activeReading) &&
       latest.automaticAccountFiveHourPercent === settings.automaticAccountFiveHourPercent &&
       latest.automaticAccountWeeklyPercent === settings.automaticAccountWeeklyPercent &&
       latest.proactiveSwitchFloors?.[provider] === settings.proactiveSwitchFloors?.[provider] &&
@@ -189,6 +214,7 @@ export async function returnManagedAccount(
     observations,
     cooldowns,
     now,
+    weeklyOrder,
     recoveredIds,
     activeAccount: { id: activeId, home: home.path },
     affectedChats: [{ accountHome: home, model }],

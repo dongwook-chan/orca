@@ -1,3 +1,4 @@
+import type { weeklyResetOrder } from './weekly-reset-order'
 import { isReserve } from '../../../shared/settings/reserve-accounts'
 import { join } from 'node:path'
 import * as order from '../../../shared/agent-accounts/next-account-in-order'
@@ -131,6 +132,7 @@ export async function resolveNextHostAccount(input: {
   activeAccount: { id: string | null; home: string; coveredBySystemDefault?: boolean }
   affectedChats: readonly RecoveryHistorySubject[]
   useReserves?: boolean
+  weeklyOrder?: ReturnType<typeof weeklyResetOrder>
   recoveredIds?: ReadonlySet<string>
   skipHistoryCheck?: boolean
   now: number
@@ -140,13 +142,14 @@ export async function resolveNextHostAccount(input: {
   const roster: readonly (ClaudeManagedAccount | CodexManagedAccount)[] =
     (provider === 'claude' ? settings.claudeManagedAccounts : settings.codexManagedAccounts) ?? []
   const ordered = normalizeProviderAccountOrder(roster, settings.providerAccountOrder?.[provider])
-  const candidates = order.accountSwitchCandidates(
+  const alternatives = order.accountSwitchCandidates(
     ordered,
     activeAccount.id,
     settings.automaticAccountSwitchStrategy
   )
+  const candidates = input.weeklyOrder?.arrange(alternatives) ?? alternatives
   if (!candidates.length) {
-    return { reason: 'no-other-account' }
+    return { reason: alternatives.length ? 'could-not-check' : 'no-other-account' }
   }
   const paused = readPausedAccountIds(settings, provider)
   let history: Awaited<ReturnType<typeof readRecoveryHistory>> | undefined
@@ -248,7 +251,10 @@ export async function resolveNextHostAccount(input: {
             covered: false
           }
         : await readClaudeLogin?.(account)
-    if (!login || ((input.recoveredIds || input.useReserves) && login.covered)) {
+    if (
+      !login ||
+      ((input.recoveredIds || input.useReserves || input.weeklyOrder) && login.covered)
+    ) {
       skip(account, 'notSignedIn')
       continue
     }

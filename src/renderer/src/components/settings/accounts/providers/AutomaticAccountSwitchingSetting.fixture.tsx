@@ -57,13 +57,13 @@ function AccountsSwitchFixture({
   const [fiveHour, setFiveHour] = useState<number | null>(null)
   const [weekly, setWeekly] = useState<number | null>(null)
   const [returnOnRecovery, setReturn] = useState(false)
-  const [strategy, setStrategy] = useState(initialStrategy)
   const [enabled, setEnabled] = useState(initialEnabled)
   const [activeId, setActiveId] = useState<string | null>('a1')
   const [order, setOrder] = useState<ProviderAccountOrder>({ claude: ['a1', 'a2'] })
   const [settings, setSettings] = useState<GlobalSettings>(() => ({
     ...getDefaultSettings('/fixture'),
     automaticAccountSwitching: initialEnabled,
+    automaticAccountSwitchStrategy: initialStrategy,
     reserveAccounts:
       initialStrategy === 'fixed'
         ? { claude: [{ id: 'a2', createdAt: BASE_TIMESTAMP - 86_400_000, reserve: true }] }
@@ -187,7 +187,8 @@ function AccountsSwitchFixture({
                   switching={{
                     reserveControl: controls?.reserveControl,
                     enabled,
-                    strategy,
+                    strategy: controls?.strategy,
+                    weeklyResetAvailable: controls?.weeklyResetAvailable ?? false,
                     fiveHour,
                     weekly,
                     saveThreshold: async (key, value) => {
@@ -200,7 +201,7 @@ function AccountsSwitchFixture({
                     },
                     returnOnRecovery,
                     saveReturn: async (on) => setReturn(on),
-                    saveStrategy: async (value) => setStrategy(value),
+                    saveStrategy: async (value) => controls?.saveStrategy(value),
                     save: async (on) => {
                       setEnabled(on)
                     }
@@ -239,4 +240,9 @@ export const switchOn1024 = defineFixture({
 export const fixedPriority = defineFixture({
   width: 420,
   render: () => <AccountsSwitchFixture initialEnabled initialStrategy="fixed" />
+})
+
+export const weeklyReset = defineFixture({
+  width: 420,
+  render: () => <AccountsSwitchFixture initialEnabled initialStrategy="weekly-reset" />
 })

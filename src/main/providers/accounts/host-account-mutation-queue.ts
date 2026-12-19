@@ -3,7 +3,7 @@ import { runKeyedSerializedOperation } from '../../../shared/concurrency/keyed-s
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import * as codec from '../../../shared/agent-accounts/account-cooldown-codec'
 import {
-  proactiveSwitchEnabled,
+  usageSelectionEnabled,
   dismissAutomaticAccountSwitchCuts,
   type AutomaticAccountSwitchSettings
 } from '../../../shared/settings/host-owned-settings'
@@ -12,6 +12,7 @@ import { startSpan } from '../../observability/tracer'
 type FloorSettings = Pick<
   AutomaticAccountSwitchSettings,
   | 'automaticAccountSwitching'
+  | 'automaticAccountSwitchStrategy'
   | 'automaticAccountFiveHourPercent'
   | 'automaticAccountWeeklyPercent'
   | 'proactiveSwitchFloors'
@@ -86,7 +87,7 @@ export class HostAccountMutationQueue {
         const result = await change()
         const settings = this.store.getSettings()
         if (explicitPick === before) {
-          this.markProactiveFloor(settings)
+          this.markUsageFloor(settings)
         }
         if (explicitPick === before && settings.pendingAccountReturns?.[this.provider]) {
           const pendingAccountReturns = { ...settings.pendingAccountReturns }
@@ -150,7 +151,7 @@ export class HostAccountMutationQueue {
       } finally {
         const after = hostSelectionId(this.provider, this.store.getSettings())
         if (after !== before) {
-          this.markProactiveFloor(this.store.getSettings())
+          this.markUsageFloor(this.store.getSettings())
           this.trace(before, after, 'automatic')
         }
       }
@@ -160,8 +161,8 @@ export class HostAccountMutationQueue {
   }
 
   // Earlier readings cannot undo a pick. Real quota stops keep their separate dismissal floor.
-  private markProactiveFloor(settings: FloorSettings): void {
-    if (proactiveSwitchEnabled(settings)) {
+  private markUsageFloor(settings: FloorSettings): void {
+    if (usageSelectionEnabled(settings)) {
       this.store.updateSettings({
         proactiveSwitchFloors: { ...settings.proactiveSwitchFloors, [this.provider]: Date.now() }
       })

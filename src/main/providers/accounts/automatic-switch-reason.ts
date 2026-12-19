@@ -59,6 +59,11 @@ export function sameAutomaticSwitchSettings(
     return shared
   }
   return (
+    (before.automaticAccountSwitchStrategy !== 'weekly-reset' ||
+      (latest.automaticAccountFiveHourPercent === before.automaticAccountFiveHourPercent &&
+        latest.automaticAccountWeeklyPercent === before.automaticAccountWeeklyPercent &&
+        latest.proactiveSwitchFloors?.[lane.provider] ===
+          before.proactiveSwitchFloors?.[lane.provider])) &&
     lane.hostId(latest) === lane.hostId(before) &&
     lane.accounts(latest) === lane.accounts(before) &&
     latest.providerAccountOrder?.[lane.provider] === before.providerAccountOrder?.[lane.provider] &&

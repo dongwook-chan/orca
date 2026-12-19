@@ -182,7 +182,8 @@ it.each([
   { patch: { automaticAccountFiveHourPercent: 86 } },
   { patch: { automaticAccountWeeklyPercent: 71 } },
   { patch: { automaticAccountReturn: true } },
-  { patch: { automaticAccountSwitchStrategy: 'fixed' } }
+  { patch: { automaticAccountSwitchStrategy: 'fixed' } },
+  { patch: { automaticAccountSwitchStrategy: 'weekly-reset' } }
 ])('restricts automatic switching writes to desktop callers for $patch', async ({ patch }) => {
   const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
   const runtime = new OrcaRuntimeService(store)

@@ -15,11 +15,7 @@ import {
   ProviderAccountOrderUpdateSchema
 } from './provider-account-order-schema'
 import { UsageThresholdSchema, type PendingAccountReturn } from './account-usage-thresholds'
-export {
-  proactiveSwitchEnabled,
-  type AccountReturnSource,
-  type PendingAccountReturn
-} from './account-usage-thresholds'
+export * from './account-usage-thresholds'
 import { PausedAccountsSchema } from './paused-accounts'
 import { DEFAULT_NATIVE_CHAT_IDLE_STOP_MINUTES } from '../native-chat/settings/native-chat-idle-stop'
 import { NESTED_WORKER_MAX_DEPTH_DEFAULT } from '../orchestration/workers/nested-worker-depth'
@@ -33,7 +29,7 @@ import {
 export type SettingScope = 'host' | 'this-computer'
 
 export type AutomaticAccountSwitching = boolean
-const SwitchStrategySchema = lazyZodSchema(() => z.enum(['rotation', 'fixed']))
+const SwitchStrategySchema = lazyZodSchema(() => z.enum(['rotation', 'fixed', 'weekly-reset']))
 export type AutomaticAccountSwitchStrategy = z.output<typeof SwitchStrategySchema>
 export { AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS }
 export type AutomaticAccountSwitchProvider = (typeof AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS)[number]
@@ -237,6 +233,7 @@ export type ReportedHostOwnedSettings = Omit<HostOwnedSettings, WithholdableHost
   Partial<Pick<HostOwnedSettings, WithholdableHostOwnedSettingKey>> & {
     // COMPAT: older desktop clients read/clear this key to opt out of automaticAccountSwitching on an upgraded host.
     experimentalAccountSwitching?: boolean
+    supportsWeeklyResetOrder?: true
     hostSettingWrites: HostWriteKey[]
   }
 
@@ -338,6 +335,7 @@ export function projectHostOwnedSettings(
       reported.map((key) => [key, resolveHostOwnedSetting(settings, key)])
     ) as Omit<HostOwnedSettings, WithholdableHostOwnedSettingKey>),
     experimentalAccountSwitching: automaticAccountSwitching,
+    supportsWeeklyResetOrder: true,
     hostSettingWrites: [
       ...reported,
       ...HOST_OWNED_INTEGRATIONS,

@@ -46,6 +46,7 @@ export type ClaudeAccountSettings = Pick<
   | 'activeClaudeManagedAccountIdsByRuntime'
   | 'managedAccountDisplayNames'
   | 'automaticAccountSwitching'
+  | 'automaticAccountSwitchStrategy'
   | 'automaticAccountFiveHourPercent'
   | 'automaticAccountWeeklyPercent'
   | 'proactiveSwitchFloors'

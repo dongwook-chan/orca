@@ -95,7 +95,8 @@ export function applyAutomaticAccountSwitchSettingsUpdate(
       requested.experimentalAccountSwitching === false ||
       updates.automaticAccountSwitching === false ||
       updates.automaticAccountReturn === false ||
-      updates.automaticAccountSwitchStrategy === 'rotation'
+      (updates.automaticAccountSwitchStrategy !== undefined &&
+        updates.automaticAccountSwitchStrategy !== 'fixed')
     for (const provider of AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS) {
       const entry = pending[provider]
       if (!entry) {

@@ -1,5 +1,6 @@
-import { managedReserves, type ManagedSwitchDeps as Deps } from './managed-reserves'
+import type { ManagedSwitchDeps as Deps } from './managed-reserves'
 import { rememberManagedMove } from './remember-managed-move'
+import { managedLimitOrder } from './weekly-reset-order'
 import type { OrderedAccountProvider } from '../../../shared/agent-accounts/provider-account-order'
 import { isLegacyAgentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { getManagedAccountDisplayName } from '../../../shared/agent-accounts/managed-account-display-names'
@@ -182,29 +183,13 @@ export async function switchAccountAfterLimit(
         ? (await bound(claudeRecoveryLogin(router, launchEnv)(active))).covered
         : false
     assertCurrent()
-    const observations = deps.rateLimits?.cachedAccountUsage(provider, true)
-    const revision = deps.rateLimits?.cachedUsageRevision?.()
-    const allowed = managedReserves(
-      deps.lane,
-      settings,
-      trigger,
-      covered,
-      observations,
-      deps.rateLimits,
-      now,
-      (patch) => {
-        deps.saveState(patch)
-        settings = deps.settings()
-      },
-      deps.hasRecoveredAfter
-    )
-    const useReserves = allowed(now)
+    const order = managedLimitOrder(deps, settings, affected, covered, now)
+    settings = order.settings
     const next = await bound(
       resolveNextHostAccountLogged({
         provider,
         settings: deps.settings(),
-        observations,
-        useReserves,
+        ...order.candidates,
         cooldowns: settings.accountCooldowns?.[provider],
         launchEnv,
         activeAccount: { id, home: launch.path, coveredBySystemDefault: covered },
@@ -245,11 +230,7 @@ export async function switchAccountAfterLimit(
         handledIds,
         onward,
         deps,
-        () =>
-          current() &&
-          deps.now() < deadlineAt &&
-          (!useReserves ||
-            (deps.rateLimits?.cachedUsageRevision?.() === revision && allowed(deps.now(), true))),
+        () => current() && deps.now() < deadlineAt && order.current(next.candidate.id),
         superseded
       )
       let [moved, settled] = [false, false]

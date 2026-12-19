@@ -53,8 +53,19 @@ Turn on **Switch accounts automatically** in **Settings → Accounts** to choose
 
 - **Rotate in order** (default) starts after the current account and wraps around to the top.
 - **Fixed priority** starts at the top each time a limit triggers a switch. With A, B and C saved in that order and both alternatives equally eligible, a limit on B selects A. Rotation selects C.
+- **Soonest weekly reset** prefers the eligible regular account whose weekly quota resets first. Saved order breaks ties.
 
-Both modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order alone leaves the current account selected.
+All three modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order alone leaves the current account selected.
+
+### Soonest weekly reset
+
+For new Claude and Codex chats and host-planned agent terminals, Orca compares the selected saved account with the other regular accounts on that host. If the selected account wins, it stays selected. A change updates the host selection for new work. Running tasks, restored terminals, explicit account overrides and history resumes do not trigger this comparison.
+
+Orca uses existing host readings from the last 30 minutes, taken since sign-in. Both the 5-hour and 7-day windows must have a future reset and at least 5% remaining (95% used qualifies). For Claude Fable, its own weekly window must also have room. Only the overall weekly reset determines order. Subscription dates, credits and estimated windows cannot supply a reset.
+
+- A candidate must be below both enabled early switching thresholds. If the selected account reaches a threshold, the candidate must also have lower peak usage. A manual selection or an automatic move requires newer readings before another launch can change the selection.
+- If Orca cannot verify the selected account or find a qualifying alternative, it keeps the selection. At an actual limit it tries ranked regular accounts first, then applies normal rotation and availability checks to accounts without a reliable ranking. Accounts known to be below the margin or at an enabled threshold stay out of that ranking and fallback. Reserves still require confirmed exhaustion.
+- Antigravity shares a login and reports model group quotas. OpenCode and OpenCode 2 lack matching per-profile windows, and Devin reports stops without paired usage windows. These providers retain rotation at a limit. Older hosts omit the new choice. Return after recovery requires **Fixed priority**.
 
 ### Reserve accounts
 
@@ -62,7 +73,7 @@ With automatic switching on, open a saved account’s **More actions** menu and 
 
 Orca tries regular accounts first. A confirmed usage stop can unlock reserves only when every regular account on that host for the same provider has reached its applicable limit. A recent usage reading or a confirmed stop with an unexpired provider reset can establish this. Missing readings, cooldowns alone, sign-in errors and incompatible models cannot. If every account is a reserve, select one manually. Early switching and automatic return never select a reserve.
 
-The saved order applies within each group. OpenCode and OpenCode 2 share profiles. Each host keeps its own choices. Older hosts without this setting keep their existing behavior.
+Reserves follow fixed priority or rotation, even when regular accounts use weekly resets. OpenCode and OpenCode 2 share profiles. Each host keeps its own choices. Older hosts without this setting keep their existing behavior.
 
 ### Switch before a limit
 

@@ -1,4 +1,5 @@
 import { isReserve, type ReserveAccounts } from '../../../../../../shared/settings/reserve-accounts'
+import { SwitchingOrder } from './SwitchingOrder'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import {
@@ -37,6 +38,7 @@ type ThresholdKey = 'automaticAccountFiveHourPercent' | 'automaticAccountWeeklyP
 type HostAutomaticSwitchState = {
   fiveHour?: number | null
   weekly?: number | null
+  weeklyResetAvailable: boolean
   enabled: boolean
   returnOnRecovery?: boolean
   strategy?: AutomaticAccountSwitchStrategy
@@ -51,6 +53,8 @@ const readSetting = (settings: HostSettingsReply): HostAutomaticSwitchState | un
   }
   return {
     enabled,
+    weeklyResetAvailable:
+      'supportsWeeklyResetOrder' in settings && settings.supportsWeeklyResetOrder === true,
     fiveHour: hostAcceptsSettingWrite(settings, 'automaticAccountFiveHourPercent')
       ? readHostOwnedSetting(settings, 'automaticAccountFiveHourPercent')
       : undefined,
@@ -105,6 +109,7 @@ export function useAutomaticAccountSwitching({
     return null
   }
   const remote = owner && setting.state === 'ready' ? setting.value : undefined
+  const weeklyResetAvailable = remote?.weeklyResetAvailable ?? !owner
   const enabled = remote?.enabled ?? settings.automaticAccountSwitching === true
   const fiveHour = remote
     ? remote.fiveHour
@@ -154,6 +159,7 @@ export function useAutomaticAccountSwitching({
             if (owner) {
               void update(patch, {
                 enabled,
+                weeklyResetAvailable,
                 strategy,
                 returnOnRecovery,
                 fiveHour,
@@ -194,6 +200,7 @@ export function useAutomaticAccountSwitching({
   }
   return {
     enabled,
+    weeklyResetAvailable,
     strategy,
     returnOnRecovery,
     fiveHour,
@@ -212,6 +219,7 @@ export function AutomaticAccountSwitchingSetting({
   label,
   switching: {
     enabled,
+    weeklyResetAvailable,
     strategy,
     fiveHour,
     weekly,
@@ -227,6 +235,7 @@ export function AutomaticAccountSwitchingSetting({
   switching: Pick<
     NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>,
     | 'reserveControl'
+    | 'weeklyResetAvailable'
     | 'enabled'
     | 'save'
     | 'strategy'
@@ -277,7 +286,6 @@ export function AutomaticAccountSwitchingSetting({
       </SearchableSetting>
     )
   const returnLabel = t('accounts.automaticSwitch.return', 'Return to a higher-priority account')
-  const strategyLabel = t('accounts.automaticSwitch.strategy', 'Switching order')
   const badge = t('auto.hooks.useSettingsNavigationMetadata.40d80bad8a', 'Beta')
   return (
     <>
@@ -319,45 +327,12 @@ export function AutomaticAccountSwitchingSetting({
         />
       </SearchableSetting>
       {enabled && strategy && (
-        <SearchableSetting title={strategyLabel} forceVisible>
-          <SettingsRow
-            label={strategyLabel}
-            description={
-              strategy === 'fixed'
-                ? t(
-                    'accounts.automaticSwitch.fixedHelp',
-                    'Start at the top of the saved list each time.'
-                  )
-                : t(
-                    'accounts.automaticSwitch.rotationHelp',
-                    'Start after the current account and wrap around to the top.'
-                  )
-            }
-            control={
-              <Select
-                value={strategy}
-                disabled={saving}
-                onValueChange={(value) => {
-                  if (value === 'fixed' || value === 'rotation') {
-                    startTransition(() => saveStrategy(value))
-                  }
-                }}
-              >
-                <SelectTrigger size="sm" aria-label={strategyLabel}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="rotation">
-                    {t('accounts.automaticSwitch.rotation', 'Rotate in order')}
-                  </SelectItem>
-                  <SelectItem value="fixed">
-                    {t('accounts.automaticSwitch.fixed', 'Fixed priority')}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            }
-          />
-        </SearchableSetting>
+        <SwitchingOrder
+          strategy={strategy}
+          weeklyResetAvailable={weeklyResetAvailable}
+          saving={saving}
+          onChange={(value) => startTransition(() => saveStrategy(value))}
+        />
       )}
       {threshold(
         'automaticAccountFiveHourPercent',

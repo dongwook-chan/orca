@@ -16,12 +16,13 @@ export type PendingAccountReturn = {
   profileSelectionId?: string
 }
 export const UsageThresholdSchema = lazyZodSchema(() => z.number().int().min(1).max(99).nullable())
-export function proactiveSwitchEnabled(settings: AutomaticAccountSwitchSettings): boolean {
+export function usageSelectionEnabled(settings: AutomaticAccountSwitchSettings): boolean {
   const valid = (value: number | null | undefined) =>
     value != null && Number.isInteger(value) && value >= 1 && value <= 99
   return (
     settings.automaticAccountSwitching === true &&
-    (valid(settings.automaticAccountFiveHourPercent) ||
+    (settings.automaticAccountSwitchStrategy === 'weekly-reset' ||
+      valid(settings.automaticAccountFiveHourPercent) ||
       valid(settings.automaticAccountWeeklyPercent))
   )
 }

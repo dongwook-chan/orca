@@ -3,7 +3,7 @@ import { withTimeoutResult } from '../../../../shared/concurrency/promise-timeou
 import { isFableModel } from '../../../../shared/agent-accounts/next-account-in-order'
 import type { OrderedAccountProvider } from '../../../../shared/agent-accounts/provider-account-order'
 import {
-  proactiveSwitchEnabled,
+  usageSelectionEnabled,
   type AutomaticAccountSwitchSettings
 } from '../../../../shared/settings/host-owned-settings'
 import { accountReturnEnabled } from '../../../providers/accounts/account-return-state'
@@ -30,7 +30,7 @@ export async function returnAccountForNewLaunch(
   }
   if (
     (accountReturnEnabled(settings) && settings.pendingAccountReturns?.[provider]) ||
-    ((provider === 'claude' || provider === 'codex') && proactiveSwitchEnabled(settings))
+    ((provider === 'claude' || provider === 'codex') && usageSelectionEnabled(settings))
   ) {
     try {
       await runtime.getAutomaticSwitchRuntime().adapters.get(agent)?.returnForNewLaunch?.(model)
