@@ -7,6 +7,7 @@ import {
   isGroupedUsagePool,
   type PoolGroupLabelIndex
 } from '../../../../../shared/agent-usage/display/grouped-usage-pool'
+import { codexWindowState } from '../../../../../shared/agent-usage/rate-limits/codex-window'
 import { validResetAt } from '../../../../../shared/agent-usage/rate-limits/rate-limit-reset-format'
 import {
   getUsageWindowSections,
@@ -99,9 +100,11 @@ export function ProviderIcon({
 export function getWindowSections(
   p: ProviderRateLimits,
   t?: Translate
-): { label: string; window: RateLimitWindow | null }[] {
+): { label: string; window: RateLimitWindow | null; idle?: boolean }[] {
   const poolLabels = createPoolGroupLabelIndex(p.buckets ?? [])
+  const idle = codexWindowState(p) === 'idle'
   return getUsageWindowSections(p).map((section) => ({
+    ...(idle && section.kind === 'session' ? { idle: true } : {}),
     label: getWindowSectionLabel(section, poolLabels, t),
     window: section.window
   }))

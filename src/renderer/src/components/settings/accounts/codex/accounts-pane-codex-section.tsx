@@ -1,3 +1,4 @@
+import { useCodexWindowActions } from './codex-window-actions'
 import { AlertTriangle } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
@@ -20,7 +21,18 @@ export function renderCodexAccountsSection(
   t: Translate = translate,
   intlLocale?: string
 ): React.JSX.Element {
-  return <CodexAccounts key="codex-accounts" model={model} t={t} intlLocale={intlLocale} />
+  return (
+    <CodexAccounts
+      key={JSON.stringify([
+        model.accountOwner,
+        model.accountRuntime.runtime,
+        model.accountRuntime.wslDistro
+      ])}
+      model={model}
+      t={t}
+      intlLocale={intlLocale}
+    />
+  )
 }
 
 function CodexAccounts({
@@ -32,6 +44,7 @@ function CodexAccounts({
   t: Translate
   intlLocale?: string
 }) {
+  const windows = useCodexWindowActions(model)
   const name = 'Codex'
   const { query, match } = useAccountFilter(name)
   const summary = managedProviderSummary(model, 'codex', t)
@@ -156,6 +169,7 @@ function CodexAccounts({
           <AccountRosterStatus model={model} />
         ) : (
           <>
+            {windows.controls}
             <SavedAccountList
               {...orderedAccountList(
                 model.accountOrder,
@@ -183,7 +197,14 @@ function CodexAccounts({
                 </AccountCardPlaceholder>
               }
               renderAccount={(account, handle) =>
-                renderCodexAccountRow(account, model, t, intlLocale, handle)
+                renderCodexAccountRow(
+                  account,
+                  model,
+                  t,
+                  intlLocale,
+                  handle,
+                  windows.forAccount(account.id)
+                )
               }
             />
             {showSystem && renderCodexSystemDefaultButton(model, t)}

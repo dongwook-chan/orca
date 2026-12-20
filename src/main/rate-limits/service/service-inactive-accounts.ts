@@ -8,7 +8,12 @@ import {
 import { startInactiveAntigravityFetch } from './service-inactive-antigravity'
 import { runInactiveClaudeAccountsCoordinator } from './service-inactive-claude-fetch'
 import { delayUnlessAborted } from '../../../shared/concurrency/abort-aware-delay'
-import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
+import { isSameUsageSlot } from '../../../shared/agent-usage/rate-limits/account-usage-observations'
+import { withUsageReadingAccount } from '../providers/usage-reading-account'
+import type {
+  ProviderRateLimits,
+  RateLimitRuntimeTarget
+} from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 
 export abstract class RateLimitServiceInactiveAccounts extends RateLimitServicePolling {
   protected abstract claudeReadsByHome(): Map<string, Promise<ProviderRateLimits>>
@@ -143,6 +148,22 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
 
   fetchInactiveAntigravityAccountsOnOpen(force = false): Promise<void> {
     return startInactiveAntigravityFetch(this.inactiveAntigravityHost(), force)
+  }
+
+  publishCodexWindowReading(
+    slot: RateLimitRuntimeTarget & { accountId: string },
+    reading: ProviderRateLimits
+  ): void {
+    const fresh = withUsageReadingAccount(reading, slot)
+    const active = this.state.codex
+    if (isSameUsageSlot(active?.usageMetadata?.readingAccount, slot)) {
+      this.codexFetchGeneration++
+      this.updateState({ ...this.state, codex: fresh })
+    } else if (this.isCurrentInactiveCodexAccount(slot.accountId)) {
+      this.inactiveCodexCache.set(slot.accountId, fresh)
+      this.recordUsageReading(fresh, slot.accountId)
+      this.pushToRenderer()
+    }
   }
 
   private async fetchCodexForHome(

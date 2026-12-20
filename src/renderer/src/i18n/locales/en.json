@@ -28196,6 +28196,27 @@
     "addTypedPathCode": "Add <path/>"
   },
   "accounts": {
+    "window": {
+      "all": "Open all unstarted 5-hour windows ({{total}})",
+      "single": "Open 5-hour window",
+      "title": "Open 5-hour windows ({{total}})",
+      "cost": "Orca will send a short request to each listed account on {{host}}. This uses real Codex quota. Your active account and running sessions stay unchanged.",
+      "cancel": "Cancel",
+      "confirm": "Send request",
+      "checking": "Checking usage",
+      "sending": "Sending request",
+      "verifying": "Checking window",
+      "done": "5-hour window results",
+      "confirmed": "Confirmed",
+      "unconfirmed": "Replied, start unconfirmed",
+      "skipped": "Skipped",
+      "failed": "Failed",
+      "lost": "Could not get the result. Refresh usage before trying again.",
+      "step": "{{stage}} ({{index}}/{{total}}) · {{account}}",
+      "dismiss": "Dismiss",
+      "search": "unstarted 5-hour windows",
+      "idle": "Not started yet"
+    },
     "directory": {
       "selected": "Current accounts",
       "keep": "Running sessions stay on the previous account.",

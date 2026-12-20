@@ -51,6 +51,14 @@ The status bar always reflects the _active_ account. Other configured accounts a
 
 When **Switch accounts automatically** is on, a confirmed limit can move an eligible Codex chat, terminal or worker to the next saved account on that host. A Codex chat limit card offers **Auto-switch** when an eligible alternative is saved; turning it on resumes the chat and enables automatic switching. Orca waits for the current turn to finish before restarting the session on the selected account; the chat shows **Switching accounts automatically** while it works. A terminal moves only when that terminal reaches its own limit; other terminals can continue on their accounts. Manual account changes still follow the provider's normal restart rules.
 
+### Open a Codex 5-hour window
+
+In **Settings → Accounts → Codex**, **Not started yet** means the last reading showed 0% used and a reset five hours from that reading. A running window can still show 0% after rounding.
+
+Choose **Open 5-hour window** from a saved account’s **More actions** menu, or **Open all unstarted 5-hour windows** to review the eligible accounts together. Confirming uses real Codex quota. Orca sends a short, low-effort request in an isolated, read-only Codex session on the account’s host. Your selection and running sessions stay unchanged.
+
+Orca rechecks each listed account in order. It skips accounts that are already running or no longer eligible. System default, paused accounts and accounts without a usable reading are excluded. If Codex explicitly rejects the model, Orca can try one other visible model. After a reply, Orca checks usage up to three times without sending another prompt. **Replied, start unconfirmed** means the reply arrived but the checks could not confirm a start. Refresh usage before sending another request.
+
 ## Usage roster
 
 Click the usage segment in the status bar to open the **Usage** popover. It lists every tracked provider (icon · name · plan · soonest reset · per-window bars), sorted so the tightest limit is first. Use the header refresh control to fetch usage again, or refresh an individual row.

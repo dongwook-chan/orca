@@ -81,7 +81,8 @@ export async function fetchBackendUsage(
 
 export function buildWslCodexCommand(
   codexHomePath: string,
-  args: string[]
+  args: string[],
+  isolated = false
 ): { command: string; args: string[] } | null {
   const wslInfo = parseWslUncPath(codexHomePath)
   if (process.platform !== 'win32' || !wslInfo) {
@@ -89,6 +90,12 @@ export function buildWslCodexCommand(
   }
   const setupCommands = [
     ...getHiddenProbeWslCwdSetupCommands(),
+    ...(isolated
+      ? [
+          'unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY CODEX_BASE_URL CHATGPT_BASE_URL CODEX_THREAD_ID',
+          `cd ${quotePosixShell(wslInfo.linuxPath)}`
+        ]
+      : []),
     `export CODEX_HOME=${quotePosixShell(wslInfo.linuxPath)}`
   ].join(' && ')
   const execSuffix = `${args.map(quotePosixShell).join(' ')} <&3 >&4 3<&- 4>&-`

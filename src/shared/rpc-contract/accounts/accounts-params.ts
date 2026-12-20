@@ -100,6 +100,24 @@ export const CodexResetExpectedScope = lazyZodSchema(() =>
     .strict()
 )
 
+export const CodexWindowStatusParams = lazyZodSchema(() => z.strictObject({ requestId: z.uuid() }))
+export const OpenCodexWindowsParams = lazyZodSchema(() =>
+  CodexWindowStatusParams.extend({
+    targets: z
+      .array(
+        z
+          .strictObject({
+            accountId: z.string().min(1).max(512),
+            accountRevision: z.number().int().nonnegative(),
+            runtime: z.enum(['host', 'wsl']),
+            wslDistro: z.string().min(1).max(255).nullable()
+          })
+          .refine((t) => (t.runtime === 'host') === (t.wslDistro === null))
+      )
+      .min(1)
+  })
+)
+
 export const ConsumeCodexResetCreditParams = lazyZodSchema(() =>
   z
     .object({

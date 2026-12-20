@@ -1,3 +1,4 @@
+import { codexWindowState } from '../../../../../shared/agent-usage/rate-limits/codex-window'
 import { Loader2 } from 'lucide-react'
 import React from 'react'
 import { Button } from '@/components/ui/button'
@@ -111,8 +112,10 @@ export function InlineUsageBars({
           window.resetsAt != null && Number.isFinite(new Date(window.resetsAt).getTime())
             ? window.resetsAt
             : null
-        const resetDuration =
-          resetsAt == null
+        const idle = window.source === limits.session && codexWindowState(limits) === 'idle'
+        const resetDuration = idle
+          ? t('accounts.window.idle', 'Not started yet')
+          : resetsAt == null
             ? null
             : resetsAt <= now
               ? t('auto.components.status.bar.InlineUsageBars.now', 'now')
@@ -130,11 +133,13 @@ export function InlineUsageBars({
             className={`col-span-full grid min-w-0 grid-cols-subgrid items-center text-3xs text-muted-foreground ${blocker ? 'opacity-50' : ''}`}
             title={blockedReason ?? undefined}
             aria-label={`${window.label}: ${formatUsagePercentageLabel(window.used, display, t)}${
-              resetsAt == null
-                ? ''
-                : resetsAt <= now
-                  ? `, ${t('auto.components.status.bar.InlineUsageBars.resetsNow', 'resets now')}`
-                  : `, ${t('auto.components.status.bar.InlineUsageBars.resetsIn', 'resets in {{duration}}', { duration: resetDuration })}`
+              idle
+                ? `, ${resetDuration}`
+                : resetsAt == null
+                  ? ''
+                  : resetsAt <= now
+                    ? `, ${t('auto.components.status.bar.InlineUsageBars.resetsNow', 'resets now')}`
+                    : `, ${t('auto.components.status.bar.InlineUsageBars.resetsIn', 'resets in {{duration}}', { duration: resetDuration })}`
             }${blockedReason ? `, ${blockedReason}` : ''}`}
           >
             <span className="truncate">{window.label}</span>

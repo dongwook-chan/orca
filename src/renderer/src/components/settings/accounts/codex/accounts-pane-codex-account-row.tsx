@@ -32,7 +32,8 @@ export function renderCodexAccountRow(
   model: AccountsPaneSectionModel,
   t: Translate = translate,
   intlLocale?: string,
-  orderHandle?: React.ReactNode
+  orderHandle?: React.ReactNode,
+  openWindow?: { disabled: boolean; onSelect: () => void }
 ): React.JSX.Element {
   const {
     accountRuntime,
@@ -265,6 +266,7 @@ export function renderCodexAccountRow(
             </Button>
           ) : null}
           <AccountRowMoreMenu
+            openWindow={openWindow}
             reapply={
               isActive && selectAccount
                 ? { disabled: isBusy || isEditing, onSelect: selectAccount }

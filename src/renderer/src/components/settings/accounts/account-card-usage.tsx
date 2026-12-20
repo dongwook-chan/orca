@@ -1,3 +1,4 @@
+import { codexWindowState } from '../../../../../shared/agent-usage/rate-limits/codex-window'
 import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
@@ -229,7 +230,7 @@ function accountUsageWindows(
   return limits.weekly && limits.session
     ? [
         { window: limits.weekly, label: '' },
-        { window: limits.session, label: '' }
+        { window: limits.session, label: '', idle: codexWindowState(limits) === 'idle' }
       ]
     : [headline]
 }
@@ -261,7 +262,9 @@ function AccountLimit({
   const period =
     section.window === limits.weekly
       ? t('auto.components.status.bar.tooltip.252c096536', 'Weekly')
-      : shortUsageLabel(limits, section, false, t)
+      : section.idle
+        ? formatWindowLabel(section.window.windowMinutes)
+        : shortUsageLabel(limits, section, false, t)
   return (
     <span
       className={cn(
@@ -271,7 +274,11 @@ function AccountLimit({
       title={blockedReason ?? undefined}
     >
       <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{period}</span>
-      {stale ? (
+      {section.idle ? (
+        <span className="col-span-2 text-right text-muted-foreground">
+          {t('accounts.window.idle', 'Not started yet')}
+        </span>
+      ) : stale ? (
         <span className="col-span-2 text-right text-status-warning-foreground">
           {t('resourceManager.stale', 'Stale')}
         </span>

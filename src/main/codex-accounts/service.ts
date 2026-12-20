@@ -15,6 +15,7 @@ import { CodexConfigMirror } from './managed-homes/codex-config-mirror'
 import { runCodexLoginSession, type CodexLoginChild } from './login/codex-login-session'
 import { CodexManagedHomePath } from './managed-homes/codex-managed-home-path'
 import { CodexManagedHomeLifecycle } from './managed-homes/codex-managed-home-lifecycle'
+import { createWindowOperations } from './windows/window-operation'
 import { CodexResetCreditCoordinator } from './reset-credits/codex-reset-credit-coordinator'
 import { CodexAccountSelection } from './account-management/codex-account-selection'
 import {
@@ -22,13 +23,13 @@ import {
   markManagedAccountSignedOut
 } from '../providers/accounts/host-account-mutation-queue'
 import { CodexAccountRegistration } from './account-management/codex-account-registration'
-import type {
-  CodexAccountAddTarget,
-  CodexAccountReauthenticateOptions,
-  CodexAccountServiceLifecycle,
-  CodexResetCreditConsumeResult
+import {
+  toCodexManagedAccountSummary,
+  type CodexAccountAddTarget,
+  type CodexAccountReauthenticateOptions,
+  type CodexAccountServiceLifecycle,
+  type CodexResetCreditConsumeResult
 } from './account-management/codex-account-service-types'
-import { toCodexManagedAccountSummary } from './account-management/codex-account-service-types'
 import { CODEX_LOGIN_CANCELLED_MESSAGE } from '../../shared/agent-accounts/codex/codex-auth-errors'
 import type { HostAccountSignInChannel } from '../../shared/agent-accounts/host-account-sign-in-types'
 
@@ -69,6 +70,7 @@ export class CodexAccountService {
   private readonly configMirror: CodexConfigMirror
   private readonly managedHomePaths: CodexManagedHomePath
   private readonly managedHomes: CodexManagedHomeLifecycle
+  readonly windowOperations: ReturnType<typeof createWindowOperations>
   private readonly resetCredits: CodexResetCreditCoordinator
   private readonly selection: CodexAccountSelection
   private readonly registration: CodexAccountRegistration
@@ -82,11 +84,14 @@ export class CodexAccountService {
     this.mutations = new HostAccountMutationQueue('codex', store)
     this.managedHomePaths = new CodexManagedHomePath()
     this.managedHomes = new CodexManagedHomeLifecycle(this.managedHomePaths)
-    this.identity = new CodexAccountIdentity((path, accountId) =>
-      this.managedHomePaths.assert(path, accountId)
-    )
-    this.configMirror = new CodexConfigMirror(store, (path, accountId) =>
-      this.managedHomePaths.assert(path, accountId)
+    const assertHome = this.managedHomePaths.assert.bind(this.managedHomePaths)
+    this.identity = new CodexAccountIdentity(assertHome)
+    this.configMirror = new CodexConfigMirror(store, assertHome)
+    this.windowOperations = createWindowOperations(
+      store,
+      rateLimits,
+      this.managedHomePaths,
+      this.mutations
     )
     this.resetCredits = new CodexResetCreditCoordinator({
       store,

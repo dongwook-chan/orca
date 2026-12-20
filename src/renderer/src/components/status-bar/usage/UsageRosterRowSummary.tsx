@@ -103,8 +103,10 @@ export function UsageRosterRowSummary({
   // Why: a window blocked by a spent one frees nothing at its own reset; name the blocker's.
   const blocker = getBlockedUsageWindows(p).get(headline.window)
   const resetsAt = validResetAt((blocker ?? headline.window).resetsAt)
-  const resetLabel =
-    resetsAt === null
+  const idle = !blocker && headline.idle
+  const resetLabel = idle
+    ? t('accounts.window.idle', 'Not started yet')
+    : resetsAt === null
       ? null
       : (formatLocalizedResetDuration(resetsAt, now, intlLocale) ??
         t('auto.components.status.bar.InlineUsageBars.now', 'now'))
@@ -130,7 +132,9 @@ export function UsageRosterRowSummary({
       ) : resetLabel ? (
         <span
           data-usage-reset
-          aria-label={formatResetsInCaption(resetsAt, now, intlLocale, t) ?? undefined}
+          aria-label={
+            idle ? undefined : (formatResetsInCaption(resetsAt, now, intlLocale, t) ?? undefined)
+          }
           className="text-2xs text-muted-foreground @max-[340px]:hidden"
         >
           {resetLabel}
