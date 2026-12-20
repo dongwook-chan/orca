@@ -3,8 +3,7 @@ import { lstat, mkdir, readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
-import { writeSecureFileAsync } from '../../../../shared/secure-storage/secure-file-async-write'
-import { inCredentialFileOrder } from '../../../credentials/credential-file-io'
+import { inCredentialFileOrder, stageCredentialFile } from '../../../credentials/credential-file-io'
 import type { AuthHost, AuthIncident, AuthTarget, AuthVerdict } from '../contract'
 
 const historySchema = lazyZodSchema(() =>
@@ -119,7 +118,9 @@ export function reconcileHistory(
       changed = true
     }
     if (changed) {
-      await writeSecureFileAsync(path, JSON.stringify(history), { durable: true })
+      if (!(await stageCredentialFile(path, JSON.stringify(history), { durable: true }))) {
+        throw new Error('Cannot persist authentication history')
+      }
     }
     return open
   })

@@ -96,6 +96,7 @@ async function setup() {
   }
   const controller = new AbortController()
   const settings = { codexManagedAccounts: accounts, activeCodexManagedAccountId: 'active' }
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Only the account catalog and trusted home resolver are needed for these synthetic homes.
   const host = {
     stateDir,
     signal: controller.signal,
@@ -109,7 +110,6 @@ async function setup() {
         })
       }
     }
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Only the account catalog and trusted home resolver are needed for these synthetic homes.
   } as unknown as AuthHost
   return { host, accounts, controller, file: join(stateDir, 'monitor', 'incidents.json') }
 }

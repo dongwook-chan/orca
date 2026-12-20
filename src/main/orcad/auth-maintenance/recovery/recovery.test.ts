@@ -62,8 +62,9 @@ async function fixture(flow: 'device' | 'oauth' = 'device', restore = false) {
   const account = createCodexAccountRecord('local', email, 'org', home)
   account.managedHomeRuntime = 'host'
   const store = createStore(createSettings({ codexManagedAccounts: [account] }))
+  const verdicts: AuthVerdict[] = ['rejected', 'valid']
   const effects = {
-    verdicts: ['rejected', 'valid'] as AuthVerdict[],
+    verdicts,
     status: 'on',
     restored: 'disabled',
     approved: true,
@@ -119,7 +120,7 @@ async function fixture(flow: 'device' | 'oauth' = 'device', restore = false) {
     }
   }))
   vi.doMock('../../../codex-accounts/login/codex-login-session', () => ({
-    runCodexLoginSession: async (stage: string, deps: CodexLoginSessionDependencies) => {
+    runStagedCodexLogin: async (stage: string, deps: CodexLoginSessionDependencies) => {
       effects.logins++
       deps.setCancel(() => true)
       if (deps.copyLink) {
@@ -294,7 +295,7 @@ describe.runIf(process.platform === 'linux')('automatic Codex recovery', () => {
     effects.online = false
     await restart().maintenance()
     expect(await restart().recover(incident)).toBe('restore-required')
-    expect(pending()).toEqual([incident])
+    expect(await pending()).toEqual([incident])
     effects.online = true
     effects.restored = 'setting_unverified'
     await restart().maintenance()
@@ -303,7 +304,7 @@ describe.runIf(process.platform === 'linux')('automatic Codex recovery', () => {
     await restart().maintenance()
     await restart().maintenance()
     expect(await restart().recover(incident)).toBe('manual')
-    expect(pending()).toEqual([])
+    expect(await pending()).toEqual([])
     expect(effects.restores).toBe(2)
     expect(effects.logins).toBe(0)
     expect(readdirSync(join(root, 'recovery'))).toEqual(['state.json'])

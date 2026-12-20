@@ -14,7 +14,7 @@ import {
 import {
   getHiddenProbeWslCwdSetupCommands,
   recoverHiddenProbeCwdBounded,
-  resolveHiddenProbeCwd
+  resolveHiddenProbeCwdAsync
 } from '../../../lib/hidden-probe-cwd'
 import { getMainHttpClient } from '../../../network/http-client'
 import {
@@ -27,7 +27,7 @@ import { resolveCodexCommandAsync } from '../../../codex-cli/command'
 import { withCliRuntimeOnPath } from '../../../../shared/shell/command-resolution/node-cli-command-resolution'
 import { terminateCodexProbeChild } from '../../../codex-cli/codex-probe-termination'
 import { spawnProcessOnWorkerThread } from '../../../worker-thread-child-process/worker-thread-child-process'
-import { resolveWslInteropSpawnCwd } from '../../../wsl/execution/wsl-interop-spawn-directory'
+import { resolveWslInteropSpawnCwdAsync } from '../../../wsl/execution/wsl-interop-spawn-directory'
 import { isManagedHostCodexHome } from './codex-rpc-proxy-env'
 import type { CodexRpcRateLimitChild } from './codex-rpc-rate-limit-probe'
 import { isCodexAuthFreshForAppServer, type CodexBackendRequest } from './codex-backend-auth'
@@ -175,7 +175,7 @@ export async function runCodexAppServerProbe<T>(
       return { ok: false as const, error, spawnError }
     }
   }
-  const cwd = wslCodex ? resolveWslInteropSpawnCwd() : resolveHiddenProbeCwd()
+  const cwd = await (wslCodex ? resolveWslInteropSpawnCwdAsync() : resolveHiddenProbeCwdAsync())
   const first = await runOnce(cwd)
   const recoveredCwd =
     !wslCodex && !options.signal?.aborted && first.spawnError

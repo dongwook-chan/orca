@@ -1,10 +1,10 @@
 import { spawnProcess } from '@orca/process-host'
-import { lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { forceTerminateProcessTree } from '@orca/process-host/process-tree-termination'
 import type { ChildProcess } from 'node:child_process'
 import { RECOVERY_ENV_KEYS } from './codex-login-types'
-import { runCodexLoginSession } from './codex-login-session'
+import { runStagedCodexLogin } from './codex-login-session'
 
 export async function captureRecoveryLogin(
   directory: string,
@@ -13,7 +13,7 @@ export async function captureRecoveryLogin(
   approve: (prompt: { url: string; userCode?: string }) => Promise<boolean>
 ): Promise<string> {
   signal.throwIfAborted()
-  const home = mkdtempSync(join(directory, 'login-'))
+  const home = await mkdtemp(join(directory, 'login-'))
   let deviceProcess: ChildProcess | undefined
   let cancel: (() => boolean) | undefined
   const abort = () => {
@@ -32,12 +32,13 @@ export async function captureRecoveryLogin(
       })
   }
   try {
-    writeFileSync(
+    await writeFile(
       join(home, 'config.toml'),
       'cli_auth_credentials_store = "file"\nfeatures.plugins = false\n',
       { mode: 0o600 }
     )
-    await runCodexLoginSession(home, {
+    signal.throwIfAborted()
+    await runStagedCodexLogin(home, {
       privateStaging: true,
       copyLink: flow === 'oauth',
       deviceAuth: flow === 'device' ? { onPrompt: submit } : undefined,
@@ -71,13 +72,13 @@ export async function captureRecoveryLogin(
     }
     signal.throwIfAborted()
     const path = join(home, 'auth.json')
-    const stat = lstatSync(path)
+    const stat = await lstat(path)
     if (!stat.isFile() || stat.nlink !== 1) {
       throw new Error('Invalid staged credential')
     }
-    return readFileSync(path, 'utf8')
+    return await readFile(path, 'utf8')
   } finally {
     signal.removeEventListener('abort', abort)
-    rmSync(home, { recursive: true, force: true })
+    await rm(home, { recursive: true, force: true })
   }
 }

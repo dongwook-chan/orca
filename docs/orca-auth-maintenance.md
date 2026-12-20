@@ -17,6 +17,6 @@ Omit optional paths to leave those services off. Start with monitoring alone. In
 
 ## Operations
 
-The daemon serializes each scheduled task. A slow Mac recovery does not block the next backup or scan. Failed operations are eligible for retry on subsequent passes. An ambiguous approval requires manual review. Review host warnings and the private state directory. Keep incident history, recovery records, notification receipts and backup receipts together across restarts. Deleting them can cause duplicate actions.
+The daemon serializes each scheduled task. A slow Mac recovery does not block the next backup or scan. After an error the affected job backs off from one minute to a maximum of eight minutes. Alert retries stop when the monitor finds no open incidents. Account changes can trigger a backup before its next scheduled check. An ambiguous approval requires manual review. Review host warnings and the private state directory. Keep incident history, recovery records, notification receipts and backup receipts together across restarts. Deleting them can cause duplicate actions.
 
 To disable all four features, remove the master switch and restart the server. Before retiring a worker, check for outstanding restoration obligations. Backups are never applied automatically. Verify the encrypted snapshot with the separate recovery key and extract only to an isolated destination.

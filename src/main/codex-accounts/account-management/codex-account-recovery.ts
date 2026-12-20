@@ -1,9 +1,10 @@
-import { lstatSync, readFileSync } from 'node:fs'
+import { lstat, readFile } from 'node:fs/promises'
+import { isDefinitiveAbsence } from '../../../shared/errors/definitive-filesystem-absence'
 import { join } from 'node:path'
 import type { CodexAccountRegistrationDependencies } from './codex-account-registration'
 import type { CodexAuthIdentity as ResolvedCodexIdentity } from '../credentials/codex-auth-identity'
 import { normalizeCodexRuntimeSelection } from './runtime-selection'
-import { writeFileAtomicallyIfUnchanged } from '../../filesystem/atomic-file-publication'
+import { inCredentialFileOrder, stageCredentialFile } from '../../credentials/credential-file-io'
 import { hasStoredCodexSubscription } from '../credentials/managed-codex-auth-readiness'
 import { readCodexAuthIdentity } from '../credentials/codex-auth-identity'
 import { parse as parseToml } from 'smol-toml'
@@ -15,7 +16,10 @@ export type CodexRecoveryIdentity = {
   workspaceAccountId: string
 }
 
-export type CodexRecoveryLogin = (check: () => void, signal: AbortSignal) => Promise<string>
+export type CodexRecoveryLogin = (
+  check: () => Promise<void>,
+  signal: AbortSignal
+) => Promise<string>
 
 function matchesRecoveryIdentity(
   expected: CodexRecoveryIdentity,
@@ -83,7 +87,7 @@ export class CodexAccountRecovery {
     const { selection, store, managedHomePaths, runtimeHome } = this.dependencies
     const id = expected.accountId
     const initial = selection.requireAccount(id)
-    const read = () => {
+    const currentAccount = () => {
       signal.throwIfAborted()
       const account = selection.requireAccount(id)
       if (
@@ -98,21 +102,33 @@ export class CodexAccountRecovery {
       ) {
         throw new Error('Codex recovery target changed')
       }
-      const home = managedHomePaths.assertHostOwnership(account.managedHomePath, id)
+      return account
+    }
+    const read = async () => {
+      const account = currentAccount()
+      const home = await managedHomePaths.readHostOwnership(account.managedHomePath, id)
+      if (!home) {
+        throw new Error('Untrusted managed home')
+      }
       const path = join(home, 'auth.json')
-      const stat = lstatSync(path)
+      const stat = await lstat(path)
       if (!stat.isFile() || stat.nlink !== 1) {
         throw new Error('Unsafe managed credential')
       }
       const configPath = join(home, 'config.toml')
-      const configStat = lstatSync(configPath, { throwIfNoEntry: false })
+      const configStat = await lstat(configPath).catch((error: unknown) => {
+        if (!isDefinitiveAbsence(error)) {
+          throw error
+        }
+        return null
+      })
       if (configStat && (!configStat.isFile() || configStat.nlink !== 1)) {
         throw new Error('Unsafe managed configuration')
       }
-      const config = configStat ? readFileSync(configPath, 'utf8') : ''
-      return { config, path, contents: readFileSync(path, 'utf8') }
+      const config = configStat ? await readFile(configPath, 'utf8') : ''
+      return { config, path, contents: await readFile(path, 'utf8') }
     }
-    const before = read()
+    const before = await read()
     checkCredential(expected, before.contents)
     const config = parseToml(before.config)
     if (
@@ -125,8 +141,9 @@ export class CodexAccountRecovery {
     ) {
       throw new Error('Codex recovery conflicts with managed configuration')
     }
-    const check = () => {
-      const current = read()
+    const check = async () => {
+      const current = await read()
+      currentAccount()
       if (
         current.path !== before.path ||
         current.contents !== before.contents ||
@@ -135,16 +152,20 @@ export class CodexAccountRecovery {
         throw new Error('Codex credentials changed during recovery')
       }
     }
-    check()
+    await check()
     const candidate = await login(check, signal)
     checkCredential(expected, candidate)
-    check()
     if (
       candidate === before.contents ||
-      !writeFileAtomicallyIfUnchanged(before.path, before.contents, candidate, {
-        mode: 0o600,
-        credential: true
-      })
+      !(await inCredentialFileOrder(before.path, () =>
+        stageCredentialFile(before.path, candidate, {
+          durable: true,
+          shouldPublish: async () => {
+            await check()
+            return true
+          }
+        })
+      ))
     ) {
       throw new Error('Codex recovery publication refused')
     }

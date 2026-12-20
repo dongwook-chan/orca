@@ -141,6 +141,7 @@ describe.runIf(canRun)('Linux encrypted login backup', () => {
     await save(join(native, tokenFile), google)
     await save(join(native, 'antigravity-oauth-token'), { other: 'excluded' })
     const account = { id: 'first', email, managedHomePath: home, providerAccountId: 'workspace' }
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Backup only reads the selected account settings from this private fixture.
     host = {
       stateDir: root,
       signal: new AbortController().signal,

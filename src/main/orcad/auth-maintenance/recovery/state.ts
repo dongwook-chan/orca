@@ -1,18 +1,10 @@
 import { createHash } from 'node:crypto'
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  realpathSync
-} from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { lstat, mkdir, realpath } from 'node:fs/promises'
+import { join } from 'node:path'
+import { json, missing, readPrivate } from '../backup/files'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
-import { writeFileAtomically } from '../../../filesystem/atomic-file-publication'
+import { writeDurableSecureJsonFile } from '../../../../shared/secure-storage/secure-file-async-write'
 
 const Config = lazyZodSchema(() => {
   const name = z
@@ -48,30 +40,8 @@ const Journal = lazyZodSchema(() => {
   return z.strictObject({ attempts: entries, restored: entries })
 })
 
-function readPrivateJson(path: string): unknown {
-  if (!isAbsolute(path) || realpathSync(path) !== path) {
-    throw new Error('Expected a canonical absolute file path')
-  }
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-  try {
-    const stat = fstatSync(fd)
-    if (
-      !stat.isFile() ||
-      stat.nlink !== 1 ||
-      stat.uid !== process.getuid?.() ||
-      stat.mode & 0o077 ||
-      stat.size > 1024 * 1024
-    ) {
-      throw new Error('Unsafe recovery file')
-    }
-    return JSON.parse(readFileSync(fd, 'utf8'))
-  } finally {
-    closeSync(fd)
-  }
-}
-
-export function configFrom(path: string): RecoveryConfig {
-  const config = Config.parse(readPrivateJson(path))
+export async function configFrom(path: string): Promise<RecoveryConfig> {
+  const config = Config.parse(json(await readPrivate(path, 1024 * 1024)))
   if (
     new Set(config.accounts.map((account) => account.accountId)).size !== config.accounts.length
   ) {
@@ -80,30 +50,38 @@ export function configFrom(path: string): RecoveryConfig {
   return config
 }
 
-export function recoveryDir(root: string): string {
+export async function recoveryDir(root: string): Promise<string> {
   const dir = join(root, 'recovery')
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const stat = lstatSync(dir)
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const stat = await lstat(dir)
   if (
     !stat.isDirectory() ||
     stat.uid !== process.getuid?.() ||
     stat.mode & 0o077 ||
-    realpathSync(dir) !== dir
+    (await realpath(dir)) !== dir
   ) {
     throw new Error('Unsafe recovery directory')
   }
   return dir
 }
 
-export function journal(path: string) {
-  const state: z.infer<typeof Journal> = lstatSync(path, { throwIfNoEntry: false })
-    ? Journal.parse(readPrivateJson(path))
+export async function journal(path: string) {
+  const bytes = await readPrivate(path, 1024 * 1024).catch((error: unknown) => {
+    if (!missing(error)) {
+      throw error
+    }
+    return null
+  })
+  const state: z.infer<typeof Journal> = bytes
+    ? Journal.parse(json(bytes))
     : { attempts: [], restored: [] }
   return {
     has: (kind: keyof typeof state, key: string) => state[kind].includes(key),
-    record(kind: keyof typeof state, key: string) {
+    async record(kind: keyof typeof state, key: string) {
       state[kind].push(key)
-      writeFileAtomically(path, JSON.stringify(state), { mode: 0o600 })
+      if (!(await writeDurableSecureJsonFile(path, state))) {
+        throw new Error('Cannot persist recovery state')
+      }
     }
   }
 }

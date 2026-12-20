@@ -1,4 +1,4 @@
-import { readdirSync, rmSync } from 'node:fs'
+import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { lock } from '../../../../shared/filesystem/file-lock'
@@ -24,14 +24,14 @@ function registered(host: AuthHost, account: Account): boolean {
 }
 
 // The monitor may already have closed the original incident before the Mac reconnects.
-export function pendingRestores(host: AuthHost): AuthIncident[] {
+export async function pendingRestores(host: AuthHost): Promise<AuthIncident[]> {
   const path = process.env.ORCA_AUTH_RECOVERY_CONFIG
   if (!path || process.platform !== 'linux') {
     return []
   }
   try {
-    const config = configFrom(path)
-    const state = journal(join(recoveryDir(host.stateDir), 'state.json'))
+    const config = await configFrom(path)
+    const state = await journal(join(await recoveryDir(host.stateDir), 'state.json'))
     return config.accounts.flatMap(({ accountId, restore }): AuthIncident[] =>
       restore && !state.has('restored', incidentKey(accountId, restore.incidentId))
         ? [{ provider: 'codex', accountId, ...restore }]
@@ -50,7 +50,7 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
     }
     const controller = new AbortController()
     const signal = AbortSignal.any([host.signal, controller.signal, AbortSignal.timeout(180_000)])
-    const dir = recoveryDir(host.stateDir)
+    const dir = await recoveryDir(host.stateDir)
     const statePath = join(dir, 'state.json')
     const release = await lock(statePath, {
       realpath: false,
@@ -59,20 +59,19 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
     })
     try {
       signal.throwIfAborted()
-      const config = configFrom(path)
-      const state = journal(statePath)
-      const checkConfig = () => {
+      const config = await configFrom(path)
+      const state = await journal(statePath)
+      const checkConfig = async () => {
         signal.throwIfAborted()
-        if (
-          process.env.ORCA_AUTH_RECOVERY_CONFIG !== path ||
-          !isDeepStrictEqual(config, configFrom(path))
-        ) {
+        const current = await configFrom(path)
+        signal.throwIfAborted()
+        if (process.env.ORCA_AUTH_RECOVERY_CONFIG !== path || !isDeepStrictEqual(config, current)) {
           throw new Error('Recovery configuration changed')
         }
       }
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
         if (entry.isDirectory() && /^login-[a-zA-Z0-9]{6}$/.test(entry.name)) {
-          rmSync(join(dir, entry.name), { recursive: true, force: true })
+          await rm(join(dir, entry.name), { recursive: true, force: true })
         }
       }
       const pending = config.accounts.filter(
@@ -97,7 +96,7 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
           account,
           signal,
           async (browser) => {
-            checkConfig()
+            await checkConfig()
             if (!registered(host, account)) {
               return false
             }
@@ -109,8 +108,8 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
         if (!result) {
           return 'restore-required'
         }
-        checkConfig()
-        state.record('restored', key)
+        await checkConfig()
+        await state.record('restored', key)
       }
       if (!incident) {
         return 'pending'
@@ -157,7 +156,7 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
       if (state.has('attempts', key) || state.has('restored', key)) {
         return 'manual'
       }
-      checkConfig()
+      await checkConfig()
       const recovered = await accounts.recovery.recoverAccountIfIdle(
         account,
         signal,
@@ -167,21 +166,21 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
             if (status !== 'on' && !(status === 'off' && account.flow === 'oauth')) {
               throw new Error('Manual sign-in required')
             }
-            checkConfig()
-            check()
-            state.record('attempts', key)
+            await checkConfig()
+            await check()
+            await state.record('attempts', key)
             const contents = await captureRecoveryLogin(
               dir,
               account.flow,
               loginSignal,
               async (prompt) => {
                 const code = grantCode(account.flow, prompt)
-                checkConfig()
-                check()
+                await checkConfig()
+                await check()
                 return (await browser.grant(code)) === true
               }
             )
-            checkConfig()
+            await checkConfig()
             return contents
           })
       )
