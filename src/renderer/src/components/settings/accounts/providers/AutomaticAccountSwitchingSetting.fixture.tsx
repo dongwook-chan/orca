@@ -202,6 +202,7 @@ function AccountsSwitchFixture({
                     enabled,
                     strategy: controls?.strategy,
                     subscriptionAvailable: controls?.subscriptionAvailable ?? false,
+                    externalUsageAvailable: controls?.externalUsageAvailable ?? false,
                     weeklyResetAvailable: controls?.weeklyResetAvailable ?? false,
                     fiveHour,
                     weekly,
@@ -259,6 +260,11 @@ export const fixedPriority = defineFixture({
 export const weeklyReset = defineFixture({
   width: 420,
   render: () => <AccountsSwitchFixture initialEnabled initialStrategy="weekly-reset" />
+})
+
+export const externalUsage = defineFixture({
+  width: 420,
+  render: () => <AccountsSwitchFixture initialEnabled initialStrategy="external-usage" />
 })
 
 export const subscriptionExpiry = defineFixture({

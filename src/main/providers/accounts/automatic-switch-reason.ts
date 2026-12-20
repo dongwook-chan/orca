@@ -63,7 +63,7 @@ export function sameAutomaticSwitchSettings(
     return shared
   }
   return (
-    (!usesRankedOrder(before) ||
+    (!usesRankedOrder(before, lane.provider) ||
       (latest.automaticAccountFiveHourPercent === before.automaticAccountFiveHourPercent &&
         latest.automaticAccountWeeklyPercent === before.automaticAccountWeeklyPercent &&
         latest.proactiveSwitchFloors?.[lane.provider] ===

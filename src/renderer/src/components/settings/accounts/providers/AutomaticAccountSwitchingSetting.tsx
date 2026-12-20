@@ -67,6 +67,7 @@ export function useAutomaticAccountSwitching({
     return null
   }
   const remote = owner && setting.state === 'ready' ? setting.value : undefined
+  const externalUsageAvailable = remote?.externalUsageAvailable ?? !owner
   const weeklyResetAvailable = remote?.weeklyResetAvailable ?? !owner
   const enabled = remote?.enabled ?? settings.automaticAccountSwitching === true
   const fiveHour = remote
@@ -145,6 +146,7 @@ export function useAutomaticAccountSwitching({
               void update(patch, {
                 enabled,
                 dates,
+                externalUsageAvailable,
                 weeklyResetAvailable,
                 strategy,
                 returnOnRecovery,
@@ -186,6 +188,7 @@ export function useAutomaticAccountSwitching({
   }
   return {
     enabled,
+    externalUsageAvailable,
     weeklyResetAvailable,
     subscriptionAvailable: dates !== undefined,
     strategy,
@@ -206,6 +209,7 @@ export function AutomaticAccountSwitchingSetting({
   label,
   switching: {
     enabled,
+    externalUsageAvailable,
     weeklyResetAvailable,
     subscriptionAvailable,
     strategy,
@@ -224,6 +228,7 @@ export function AutomaticAccountSwitchingSetting({
     NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>,
     | 'reserveControl'
     | 'subscriptionAvailable'
+    | 'externalUsageAvailable'
     | 'weeklyResetAvailable'
     | 'enabled'
     | 'save'
@@ -320,6 +325,7 @@ export function AutomaticAccountSwitchingSetting({
           strategy={strategy}
           subscriptionAvailable={subscriptionAvailable}
           weeklyResetAvailable={weeklyResetAvailable}
+          externalUsageAvailable={externalUsageAvailable}
           saving={saving}
           onChange={(value) => startTransition(() => saveStrategy(value))}
         />

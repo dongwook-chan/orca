@@ -30,7 +30,7 @@ export async function returnAccountForNewLaunch(
   }
   if (
     (accountReturnEnabled(settings) && settings.pendingAccountReturns?.[provider]) ||
-    ((provider === 'claude' || provider === 'codex') && usageSelectionEnabled(settings))
+    ((provider === 'claude' || provider === 'codex') && usageSelectionEnabled(settings, provider))
   ) {
     try {
       await runtime.getAutomaticSwitchRuntime().adapters.get(agent)?.returnForNewLaunch?.(model)

@@ -53,10 +53,12 @@ export async function returnManagedAccount(
   compatible = () => true
 ): Promise<void> {
   const settings = deps.settings()
-  const weekly = settings.automaticAccountSwitchStrategy === 'weekly-reset'
+  const external =
+    provider === 'codex' && settings.automaticAccountSwitchStrategy === 'external-usage'
+  const weekly = external || settings.automaticAccountSwitchStrategy === 'weekly-reset'
   const expiry = settings.automaticAccountSwitchStrategy === 'subscription-expiry'
   const ranked = weekly || expiry
-  const usageSelection = usageSelectionEnabled(settings)
+  const usageSelection = usageSelectionEnabled(settings, provider)
   const lane = MANAGED_ACCOUNT_LANES[provider]
   const activeId = lane.hostId(settings)
   const saved = settings.pendingAccountReturns?.[provider]
@@ -104,6 +106,7 @@ export async function returnManagedAccount(
   if (usageSelection && (!usage || (!ranked && !usage.reached && !pending))) {
     return
   }
+  const ranking = external ? service.codexExternalUsage?.history.ranking(now) : undefined
   const priorityOrder = expiry
     ? subscriptionOrder(settings.accountSubscriptionDates, provider, ordered, now)
     : weekly
@@ -113,7 +116,8 @@ export async function returnManagedAccount(
           ordered,
           (id) => latestAccountReading(observations, id),
           demand.scope === 'fable',
-          now
+          now,
+          ranking?.score
         )
       : undefined
   const eligible = (position: number, at: number) => {
@@ -201,6 +205,7 @@ export async function returnManagedAccount(
     const latest = deps.settings()
     return (
       Date.now() < deadline &&
+      (!ranking || ranking.current(Date.now())) &&
       (!usageSelection || compatible()) &&
       deps.hostAccountSelection(provider) !== undefined &&
       deps.usageRateLimits() === service &&

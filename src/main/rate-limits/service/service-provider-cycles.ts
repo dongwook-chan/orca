@@ -21,7 +21,7 @@ export abstract class RateLimitServiceProviderCycles extends RateLimitServiceFul
     const codexSignal = allowDisabled ? signal : AbortSignal.any([signal, codexProviderSignal])
     const codexTarget = this.codexFetchTarget
     const codexGeneration = this.codexFetchGeneration
-    const codexHome = await this.resolveCodexHome(codexTarget)
+    const codexHome = await this.prepareCodexHome(codexTarget)
     // Why: return before the "fetching" mark — a skipped cycle never settles it (#STA-4422).
     if (codexHome.skip) {
       if (
@@ -34,7 +34,10 @@ export abstract class RateLimitServiceProviderCycles extends RateLimitServiceFul
       }
       return
     }
-    if (!allowDisabled && (codexProviderSignal.aborted || !this.isProviderUsageEnabled('codex'))) {
+    const cancelled = () =>
+      signal.aborted ||
+      (!allowDisabled && (codexProviderSignal.aborted || !this.isProviderUsageEnabled('codex')))
+    if (cancelled()) {
       return
     }
     const codexHomePath = codexHome.homePath
@@ -47,10 +50,7 @@ export abstract class RateLimitServiceProviderCycles extends RateLimitServiceFul
     })
 
     await this.watchHostCredential('codex', codexTarget.runtime, codexHomePath, codexSignal)
-    if (
-      signal.aborted ||
-      (!allowDisabled && (codexProviderSignal.aborted || !this.isProviderUsageEnabled('codex')))
-    ) {
+    if (cancelled()) {
       return
     }
     const missingWslCodexHome = codexHomePath
@@ -78,18 +78,12 @@ export abstract class RateLimitServiceProviderCycles extends RateLimitServiceFul
       status: 'error'
     }))
 
-    if (
-      signal.aborted ||
-      (!allowDisabled && (codexProviderSignal.aborted || !this.isProviderUsageEnabled('codex')))
-    ) {
+    if (cancelled()) {
       return
     }
 
     const latestCodexHome = await this.resolveCodexHome(codexTarget)
-    if (
-      signal.aborted ||
-      (!allowDisabled && (codexProviderSignal.aborted || !this.isProviderUsageEnabled('codex')))
-    ) {
+    if (cancelled()) {
       return
     }
     if (latestCodexHome.skip && codexGeneration === this.codexFetchGeneration) {
@@ -112,6 +106,7 @@ export abstract class RateLimitServiceProviderCycles extends RateLimitServiceFul
       ...this.state,
       codex: shouldApplyCodex ? this.applyStalePolicy(codex, previousState.codex) : this.state.codex
     })
+    await codexHome.observe?.(shouldApplyCodex ? codex : null, latestCodexHome.readingAccount)
   }
 
   protected async runFetchClaudeOnlyCycle(

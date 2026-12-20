@@ -18,7 +18,7 @@ export type ManagedSwitchDeps = {
   saveState: (patch: AccountSwitchStatePatch) => void
   rateLimits:
     | (Pick<RateLimitService, 'cachedAccountUsage'> &
-        Partial<Pick<RateLimitService, 'cachedUsageRevision'>>)
+        Partial<Pick<RateLimitService, 'cachedUsageRevision' | 'codexExternalUsage'>>)
     | null
   hasRecoveredAfter?: (key: string, since: number) => boolean
   markSignedOut?: (accountId: string, signedOutAt: number) => Promise<void> | void

@@ -9,16 +9,12 @@ import {
   toErrorMessage
 } from './service-types'
 import type { ClaudeRuntimeAuthPreparation } from '../../claude-accounts/runtime-auth/runtime-auth-types'
-import type {
-  CodexAccountSelectionTarget,
-  NormalizedCodexAccountSelectionTarget
-} from '../../../shared/agent-accounts/codex/codex-selection-lane'
+import type { NormalizedCodexAccountSelectionTarget } from '../../../shared/agent-accounts/codex/codex-selection-lane'
 import type { NormalizedClaudeAccountSelectionTarget } from '../../claude-accounts/selection/runtime-selection'
 import type {
   ProviderRateLimits,
   RateLimitState,
-  CodexRateLimitResetOutcome,
-  UsageReadingAccount
+  CodexRateLimitResetOutcome
 } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import { ApiKeyFileUnreadableError } from '../../credentials/api-key-file-unreadable-error'
 import { providerDisabledUsageSnapshot } from './disabled-usage-snapshot'
@@ -52,24 +48,6 @@ function codexResetUsageVisible(
 }
 
 export abstract class RateLimitServiceFetchTargets extends RateLimitServiceResultPolicy {
-  protected async resolveCodexHome(target?: CodexAccountSelectionTarget): Promise<{
-    skip: boolean
-    homePath: string | null
-    readingAccount?: UsageReadingAccount
-  }> {
-    const resolution = await this.codexHomePathResolver?.(target)
-    if (!resolution) {
-      return { skip: false, homePath: null }
-    }
-    return resolution.kind === 'skip'
-      ? { skip: true, homePath: null }
-      : {
-          skip: false,
-          homePath: resolution.codexHomePath,
-          readingAccount: resolution.readingAccount
-        }
-  }
-
   protected watchHostCredential(
     provider: CredentialWatchedProvider,
     runtime: 'host' | 'wsl',
@@ -85,6 +63,8 @@ export abstract class RateLimitServiceFetchTargets extends RateLimitServiceResul
     if (provider === 'claude') {
       this.lastClaudeAuthSnapshot = null
       this.liveClaudeUsage = null
+    } else {
+      this.codexExternalUsage?.interrupt()
     }
   }
 

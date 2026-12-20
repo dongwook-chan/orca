@@ -107,6 +107,7 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
           this.pushToRenderer()
           continue
         }
+        const observe = this.codexExternalUsage?.begin(account.id)
         const home = await account.resolveHome()
         if (isCancelled()) {
           break
@@ -114,7 +115,11 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
         if (home.kind === 'skip' || !this.isCurrentInactiveCodexAccount(account.id)) {
           continue
         }
-        const read = this.readInactiveCodexAccount(account, home, isCancelled, signal)
+        const finish = observe && (await observe(home.managedHomePath, account.readingAccount))
+        if (isCancelled()) {
+          break
+        }
+        const read = this.readInactiveCodexAccount(account, home, isCancelled, signal, finish)
         // HTTP-only reads start no app-server, so they run beside the probes instead of delaying them.
         if (home.backendUsageOnly) {
           concurrentReads.push(read)
@@ -168,7 +173,8 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
     account: InactiveCodexAccountInfo,
     home: Extract<InactiveCodexHome, { kind: 'ready' }>,
     isCancelled: () => boolean,
-    signal: AbortSignal
+    signal: AbortSignal,
+    finish?: (reading: ProviderRateLimits) => Promise<void>
   ): Promise<void> {
     this.inactiveCodexFetching.add(account.id)
     this.pushToRenderer()
@@ -186,6 +192,9 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
       const applied = this.applyStalePolicy(fresh, cached)
       this.inactiveCodexCache.set(account.id, applied)
       this.recordUsageReading(applied, account.id)
+      if (finish) {
+        await finish(fresh)
+      }
     } catch {
       // Isolate per-account failures so sibling previews continue.
     } finally {

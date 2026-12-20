@@ -231,6 +231,7 @@ export type ReportedHostOwnedSettings = Omit<HostOwnedSettings, WithholdableHost
     // COMPAT: older desktop clients read/clear this key to opt out of automaticAccountSwitching on an upgraded host.
     experimentalAccountSwitching?: boolean
     supportsWeeklyResetOrder?: true
+    supportsExternalUsageOrder?: true
     hostSettingWrites: HostWriteKey[]
   }
 
@@ -333,6 +334,7 @@ export function projectHostOwnedSettings(
     ) as Omit<HostOwnedSettings, WithholdableHostOwnedSettingKey>),
     experimentalAccountSwitching: automaticAccountSwitching,
     supportsWeeklyResetOrder: true,
+    supportsExternalUsageOrder: true,
     hostSettingWrites: [
       ...reported,
       ...HOST_OWNED_INTEGRATIONS,

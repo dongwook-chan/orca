@@ -39,15 +39,22 @@ import type { PreScannedEscapeBoundary } from '../../../ipc/pty/delivery/pty-esc
 
 export abstract class OrcaRuntimeWithFitOverrideListeners extends OrcaRuntimeWithStopRequestedPtyIds {
   protected readonly terminalIdentity = createCrewNotifiedTerminalIdentity(this.crewChanges)
+  hasConnectedLocalPty(): boolean {
+    return this.someLocalPty(() => true)
+  }
   hasLocalAgentPty(agent: string): boolean {
-    for (const pty of this.ptysById.values()) {
-      if (
-        !pty.connectionId &&
+    return this.someLocalPty(
+      (pty) =>
         !pty.isWsl &&
-        pty.connected &&
-        ((pty.launchAgent && optionCatalogAgent(pty.launchAgent) === agent) ||
-          (pty.foregroundAgent && optionCatalogAgent(pty.foregroundAgent) === agent))
-      ) {
+        Boolean(
+          (pty.launchAgent && optionCatalogAgent(pty.launchAgent) === agent) ||
+          (pty.foregroundAgent && optionCatalogAgent(pty.foregroundAgent) === agent)
+        )
+    )
+  }
+  private someLocalPty(matches: (pty: RuntimePtyWorktreeRecord) => boolean): boolean {
+    for (const pty of this.ptysById.values()) {
+      if (!pty.connectionId && pty.connected && matches(pty)) {
         return true
       }
     }

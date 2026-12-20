@@ -72,6 +72,7 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
       codexGateAt,
       codexStateBeforeFetch,
       codexProvenance,
+      codexHomePath,
       codexGeneration,
       providerSignals,
       results: [claudeResult, codexResult, opencodeGoResult, kimiResult, miniMaxResult]
@@ -150,12 +151,7 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
     }
     if (shouldApplyCodex) {
       this.trackWatchedProviderSettlement('codex', codex)
-      this.rememberUsageReadingAccount(
-        'codex',
-        codexTarget,
-        prepared.codexHomePath,
-        codexProvenance
-      )
+      this.rememberUsageReadingAccount('codex', codexTarget, codexHomePath, codexProvenance)
     }
     if (shouldApplyOpencode) {
       this.trackActiveFailureStreak('opencode-go', opencodeGo)
@@ -200,6 +196,7 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
             reading: this.state.codex
           }
         : null
+    await prepared.observeCodex?.(shouldApplyCodex ? codex : null, latestCodexHome?.readingAccount)
     const [geminiSettled, cursorSettled, zcodeSettled] = await Promise.all([
       prepared.geminiResultPromise,
       prepared.cursorResultPromise,

@@ -143,7 +143,7 @@ export function limitProjector(
       const lane = provider
       const model = scope === 'fable' ? 'fableWeekly' : undefined
       const readings = readObserved(lane)
-      if (usesRankedOrder(settings)) {
+      if (usesRankedOrder(settings, lane)) {
         tuple.push(settings.automaticAccountFiveHourPercent, settings.automaticAccountWeeklyPercent)
       }
       const selected = hostSelectionId(lane, settings)

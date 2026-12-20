@@ -18,7 +18,7 @@ import type * as HostTypes from './structured-agent-session-host-types'
 import { StructuredAgentSessionEventRecovery as EventRecovery } from '../termination/structured-agent-session-event-recovery'
 import { StructuredAgentSessionBackgroundTaskChannel as Background } from '../publication/subscribers/structured-agent-session-background-task-channel'
 import { StructuredAgentSessionClientDelivery } from '../publication/subscribers/structured-agent-session-client-delivery'
-import { createStructuredAgentSessionPublicationWiring } from './structured-agent-session-publication-wiring'
+import * as wiring from './structured-agent-session-publication-wiring'
 import * as resume from '../recovery/structured-agent-session-restart-resume-host'
 import { structuredAgentSessionHostRestartResumeSurfaces } from '../recovery/structured-agent-session-restart-resume-wiring'
 import * as conversation from '../delivery/structured-agent-session-host-delivery'
@@ -29,11 +29,17 @@ import { createStructuredAgentSessionRewindCheckpoints as createCheckpoints } fr
 
 export class StructuredAgentSessionHost {
   private readonly conversationCommands = new CommandController(() => this.mutationContext(), this)
-  private readonly sessions = createStructuredAgentSessionPublicationWiring({
+  workRevision = 0
+  hasOpenChildWork = () => wiring.hasOpenChildWork(this.sessions, this.clientDelivery)
+
+  private readonly sessions = wiring.createStructuredAgentSessionPublicationWiring({
     client: () => this.clientDelivery,
     delivery: () => this.conversationDelivery,
     opened: (id) => usageLimit.opened(this.usageLimitContinue, this.queued, id),
-    workChanged: (id) => this.runtimeState.refreshActivity(id),
+    workChanged: (id) => {
+      this.workRevision++
+      this.runtimeState.refreshActivity(id)
+    },
     logger: () => this.deps.logger,
     now: () => this.now(),
     observeRows: () =>

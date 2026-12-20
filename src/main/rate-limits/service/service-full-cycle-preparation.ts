@@ -42,9 +42,7 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
     const codexTarget = this.codexFetchTarget
     const codexGeneration = this.codexFetchGeneration
     const codexDisabledBeforeProbe = isBlocked('codex')
-    const codexHome = codexDisabledBeforeProbe
-      ? { skip: true, homePath: null }
-      : await this.resolveCodexHome(codexTarget)
+    const codexHome = await this.prepareCodexHome(codexTarget, codexDisabledBeforeProbe)
     const codexGateAt = !codexDisabledBeforeProbe && codexHome.skip ? Date.now() : null
     if (signal.aborted) {
       return null
@@ -299,6 +297,7 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
       claudeFetchGated,
       providerSignals,
       results,
+      observeCodex: codexHome.observe,
       ...siblingResultPromises
     }
   }

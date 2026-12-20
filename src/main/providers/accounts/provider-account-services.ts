@@ -27,6 +27,8 @@ import {
   installStatusBarUsagePolicySync,
   type ProviderAccountStatusBarVisibilitySource
 } from './status-bar-usage-policy-sync'
+import { join } from 'node:path'
+import { CodexExternalUsage } from './codex-external-usage'
 import { providerLiveUsageAccounts } from './provider-live-usage-accounts'
 
 export { installStatusBarUsagePolicySync, type ProviderAccountStatusBarVisibilitySource }
@@ -51,6 +53,13 @@ export function createProviderAccountServices(
   const agentView = getClaudeAgentViewService()
   void agentView.reconcile(store.getSettings())
   const rateLimits = new RateLimitService()
+  const directory = store.getProfileStorageDirectory?.()
+  if (directory) {
+    rateLimits.codexExternalUsage = new CodexExternalUsage(
+      join(directory, 'codex-external-usage-v1.json'),
+      store.getSettings()
+    )
+  }
   if (options.readingsFilePath) {
     rateLimits.setReadingsStore(new UsageReadingsStore(options.readingsFilePath))
   }
@@ -129,6 +138,15 @@ export function createProviderAccountServices(
     store.getSettings()
   )
   store.onSettingsChanged((updates, settings) => {
+    if (
+      'codexManagedAccounts' in updates ||
+      'activeCodexManagedAccountId' in updates ||
+      'activeCodexManagedAccountIdsByRuntime' in updates ||
+      'automaticAccountSwitchStrategy' in updates ||
+      'automaticAccountSwitching' in updates
+    ) {
+      rateLimits.codexExternalUsage?.configure(settings)
+    }
     void agentView.reconcile(settings)
     if (
       'disabledTuiAgents' in updates ||

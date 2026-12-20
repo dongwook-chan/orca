@@ -26,7 +26,8 @@ export function weeklyResetOrder(
   ordered: readonly Account[],
   readingFor: (id: string) => ProviderRateLimits | null,
   fable: boolean,
-  now: number
+  now: number,
+  score?: (id: string) => number
 ) {
   const ranked = new Map<string, { reset: number; validUntil: number }>()
   const unranked = new Set<string>()
@@ -69,7 +70,9 @@ export function weeklyResetOrder(
     }
   }
   // Stable sort preserves the saved order even when rotation would wrap across a tie.
-  const ids = [...ranked].sort((a, b) => a[1].reset - b[1].reset).map(([id]) => id)
+  const ids = [...ranked]
+    .sort((a, b) => (score ? score(b[0]) - score(a[0]) : 0) || a[1].reset - b[1].reset)
+    .map(([id]) => id)
   return {
     ids,
     arrange(candidates: Account[]) {
@@ -154,7 +157,13 @@ export function managedLimitOrder(
     deps.hasRecoveredAfter
   )
   const useReserves = allowed(now)
-  const weekly = !useReserves && settings.automaticAccountSwitchStrategy === 'weekly-reset'
+  const external =
+    !useReserves &&
+    provider === 'codex' &&
+    settings.automaticAccountSwitchStrategy === 'external-usage'
+  const ranking = external ? rateLimits?.codexExternalUsage?.history.ranking(now) : undefined
+  const weekly =
+    external || (!useReserves && settings.automaticAccountSwitchStrategy === 'weekly-reset')
   const expiry = !useReserves && settings.automaticAccountSwitchStrategy === 'subscription-expiry'
   const readings = weekly || expiry ? rateLimits?.cachedAccountUsage(provider) : undefined
   const ordered =
@@ -172,7 +181,7 @@ export function managedLimitOrder(
   const priorityOrder = expiry
     ? subscriptionLimitOrder(settings, provider, ordered, readingFor, fable, now)
     : readings?.size
-      ? weeklyResetOrder(settings, provider, ordered, readingFor, fable, now)
+      ? weeklyResetOrder(settings, provider, ordered, readingFor, fable, now, ranking?.score)
       : undefined
   return {
     settings,
@@ -185,6 +194,9 @@ export function managedLimitOrder(
         return false
       }
       const at = deps.now()
+      if (ranking && !ranking.current(at)) {
+        return false
+      }
       return useReserves ? allowed(at, true) : at < (priorityOrder?.validUntil(id) ?? Infinity)
     }
   }

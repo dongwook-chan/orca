@@ -52,6 +52,8 @@ export const getAutomaticSwitchSearchEntry = createLocalizedCatalog(() => ({
     translate('accounts.automaticSwitch.strategy', 'Switching order'),
     translate('accounts.automaticSwitch.rotation', 'Rotate in order'),
     translate('accounts.automaticSwitch.fixed', 'Fixed priority'),
+    translate('accounts.automaticSwitch.externalUsage', 'Highest external usage'),
+    translate('accounts.automaticSwitch.externalSearch', 'Codex idle weekly usage estimate'),
     translate('accounts.automaticSwitch.weeklyReset', 'Soonest weekly reset')
   ]
 }))

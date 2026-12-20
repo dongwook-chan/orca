@@ -12,6 +12,7 @@ import { SearchableSetting } from '../../section-layout/SearchableSetting'
 
 export function SwitchingOrder({
   strategy,
+  externalUsageAvailable,
   weeklyResetAvailable,
   subscriptionAvailable,
   saving,
@@ -19,6 +20,7 @@ export function SwitchingOrder({
 }: {
   strategy: AutomaticAccountSwitchStrategy
   weeklyResetAvailable: boolean
+  externalUsageAvailable: boolean
   subscriptionAvailable: boolean
   saving: boolean
   onChange: (strategy: AutomaticAccountSwitchStrategy) => void
@@ -30,25 +32,30 @@ export function SwitchingOrder({
       <SettingsRow
         label={strategyLabel}
         description={
-          strategy === 'subscription-expiry'
+          strategy === 'external-usage'
             ? t(
-                'accounts.subscription.orderHelp',
-                'Set the last paid day on each account below. New Claude and Codex launches and eligible limit switches prefer the earliest date through the end of that day in UTC.'
+                'accounts.automaticSwitch.externalUsageHelp',
+                'Codex estimates weekly usage growth while this host is idle, in percentage points per hour over 7 days. Under 6 observed hours, it uses the median rate or zero if none qualify. Earlier weekly resets break ties.'
               )
-            : strategy === 'weekly-reset'
+            : strategy === 'subscription-expiry'
               ? t(
-                  'accounts.automaticSwitch.weeklyResetHelp',
-                  'New Claude and Codex launches prefer accounts with at least 5% left in both windows.'
+                  'accounts.subscription.orderHelp',
+                  'Set the last paid day on each account below. New Claude and Codex launches and eligible limit switches prefer the earliest date through the end of that day in UTC.'
                 )
-              : strategy === 'fixed'
+              : strategy === 'weekly-reset'
                 ? t(
-                    'accounts.automaticSwitch.fixedHelp',
-                    'Start at the top of the saved list each time.'
+                    'accounts.automaticSwitch.weeklyResetHelp',
+                    'New Claude and Codex launches prefer accounts with at least 5% left in both windows.'
                   )
-                : t(
-                    'accounts.automaticSwitch.rotationHelp',
-                    'Start after the current account and wrap around to the top.'
-                  )
+                : strategy === 'fixed'
+                  ? t(
+                      'accounts.automaticSwitch.fixedHelp',
+                      'Start at the top of the saved list each time.'
+                    )
+                  : t(
+                      'accounts.automaticSwitch.rotationHelp',
+                      'Start after the current account and wrap around to the top.'
+                    )
         }
         control={
           <Select
@@ -58,6 +65,7 @@ export function SwitchingOrder({
               if (
                 value === 'fixed' ||
                 value === 'rotation' ||
+                (externalUsageAvailable && value === 'external-usage') ||
                 (subscriptionAvailable && value === 'subscription-expiry') ||
                 (weeklyResetAvailable && value === 'weekly-reset')
               ) {
@@ -78,6 +86,11 @@ export function SwitchingOrder({
               {weeklyResetAvailable && (
                 <SelectItem value="weekly-reset">
                   {t('accounts.automaticSwitch.weeklyReset', 'Soonest weekly reset')}
+                </SelectItem>
+              )}
+              {externalUsageAvailable && (
+                <SelectItem value="external-usage">
+                  {t('accounts.automaticSwitch.externalUsage', 'Highest external usage')}
                 </SelectItem>
               )}
               {subscriptionAvailable && (

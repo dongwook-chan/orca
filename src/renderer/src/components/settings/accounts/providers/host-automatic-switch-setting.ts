@@ -17,6 +17,7 @@ type HostAutomaticSwitchState = {
   weekly?: number | null
   dates?: SubscriptionDates
   weeklyResetAvailable: boolean
+  externalUsageAvailable: boolean
   enabled: boolean
   returnOnRecovery?: boolean
   strategy?: AutomaticAccountSwitchStrategy
@@ -35,6 +36,8 @@ export const readSetting = (
   return {
     enabled,
     dates: SubscriptionDatesSchema.safeParse(reply.accountSubscriptionDates).data,
+    externalUsageAvailable:
+      'supportsExternalUsageOrder' in settings && settings.supportsExternalUsageOrder === true,
     weeklyResetAvailable:
       'supportsWeeklyResetOrder' in settings && settings.supportsWeeklyResetOrder === true,
     fiveHour: hostAcceptsSettingWrite(settings, 'automaticAccountFiveHourPercent')

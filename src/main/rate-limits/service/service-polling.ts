@@ -181,7 +181,7 @@ export abstract class RateLimitServicePolling extends RateLimitServiceFetchQueue
     options: { triggerRefresh?: boolean; queueKimiWhileFetching?: boolean } = {}
   ): { reEnabled: boolean; sharedReEnabled: boolean; antigravityReEnabled: boolean } {
     const res = this.providerUsageGate.reconcileState(this.state, this.usageViewers > 0, (p) => {
-      this.activeFailureStreakByProvider[p] = 0
+      this.resetUsageBackoff(p)
       if (p === 'kimi') {
         this.clearQueuedKimiFetch()
       } else if (p === 'antigravity') {
@@ -283,7 +283,7 @@ export abstract class RateLimitServicePolling extends RateLimitServiceFetchQueue
         !this.isRetryAfterActive(this.state[p]) &&
         !this.shouldSkipAutomatedFetch(p, this.state[p]),
       resetBackoff: (p, now) => {
-        this.activeFailureStreakByProvider[p] = 0
+        this.resetUsageBackoff(p)
         this.lastActiveFailureRetryAtByProvider[p] = now
       },
       canDeferToFullPlan: (now) =>

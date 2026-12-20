@@ -162,7 +162,7 @@ export class HostAccountMutationQueue {
 
   // Earlier readings cannot undo a pick. Real quota stops keep their separate dismissal floor.
   private markUsageFloor(settings: FloorSettings): void {
-    if (usageSelectionEnabled(settings)) {
+    if (usageSelectionEnabled(settings, this.provider)) {
       this.store.updateSettings({
         proactiveSwitchFloors: { ...settings.proactiveSwitchFloors, [this.provider]: Date.now() }
       })
