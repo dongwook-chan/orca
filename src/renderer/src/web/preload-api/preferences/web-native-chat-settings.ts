@@ -1,3 +1,4 @@
+import * as accountSettings from './web-account-settings'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import type { RuntimeStatus } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import type { StoredWebRuntimeEnvironment } from '../../pairing/web-runtime-environment'
@@ -15,6 +16,7 @@ export function publish(
 ): void {
   const owner = zcodePlanSiteOwner(environment)
   if (owner === zcodePlanSiteOwner(requireActiveEnvironmentOrNull())) {
+    accountSettings.publish(environment, settings)
     consent = {
       owner,
       value:
@@ -29,6 +31,7 @@ export function project(settings: GlobalSettings): GlobalSettings {
   const environment = requireActiveEnvironmentOrNull()
   return {
     ...settings,
+    ...accountSettings.project(environment),
     nativeChatAutoContinueAfterUsageLimit:
       consent?.owner === zcodePlanSiteOwner(environment) ? consent?.value : undefined
   }

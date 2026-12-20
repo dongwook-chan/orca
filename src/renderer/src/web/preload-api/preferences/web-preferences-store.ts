@@ -1,3 +1,4 @@
+import * as accountSettings from './web-account-settings'
 import * as chatSettings from './web-native-chat-settings'
 import type { PreloadApi } from '../../../../../preload/api-types'
 import { getDefaultSettings } from '../../../../../shared/orca-profiles/constants'
@@ -81,6 +82,7 @@ export function getStoredSettings(): GlobalSettings {
     },
     migratedStored
   )
+  accountSettings.strip(settings)
   delete settings.nativeChatAutoContinueAfterUsageLimit
   delete settings.zcodePlanSite
   settings.floatingTerminalEnabled = false // A browser tab cannot host it, whatever was stored (#40268).
@@ -93,6 +95,7 @@ export function writeStoredSettings(
 ): void {
   const stored = readJson<Partial<GlobalSettings>>(SETTINGS_STORAGE_KEY, {})
   const durable = prefNorm.retainOriginalWebChatSetting(settings, stored)
+  accountSettings.strip(durable)
   delete durable.nativeChatAutoContinueAfterUsageLimit
   if (explicitActiveRuntimeEnvironmentId !== undefined) {
     durable.activeRuntimeEnvironmentId = explicitActiveRuntimeEnvironmentId
@@ -229,17 +232,19 @@ export async function syncRuntimeBackedSettings(
       )
     }
     const workspaceDirUpdates = prefNorm.runtimeWorkspaceDirectorySettingUpdates(updates)
-    const hasWorkspaceDirUpdates = Object.keys(workspaceDirUpdates).length > 0
+    const accounts = accountSettings.updates(requestedEnvironment, updates)
+    const pinWrite = Object.keys(workspaceDirUpdates).length > 0 || Object.keys(accounts).length > 0
     Object.assign(
       runtimeUpdates,
       workspaceDirUpdates,
+      accounts,
       await chatSettings.updates(updates, requestedEnvironment)
     )
     if (Object.keys(runtimeUpdates).length > 0) {
       try {
         // Host-gated settings are written only to the host whose support was checked.
         const result =
-          hasWorkspaceDirUpdates ||
+          pinWrite ||
           typeof runtimeUpdates.nativeChatAutoContinueAfterUsageLimit === 'boolean' ||
           typeof runtimeUpdates.worktreeCardDetailsRow === 'boolean' ||
           typeof runtimeUpdates.experimentalWorktreeCardV2 === 'boolean'
@@ -271,7 +276,7 @@ export async function syncRuntimeBackedSettings(
       } catch (error) {
         if (
           visibilityDefaults ||
-          hasWorkspaceDirUpdates ||
+          pinWrite ||
           typeof runtimeUpdates.nativeChatAutoContinueAfterUsageLimit === 'boolean'
         ) {
           throw error

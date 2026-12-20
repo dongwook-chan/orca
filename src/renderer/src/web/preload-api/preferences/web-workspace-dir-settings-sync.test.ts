@@ -59,6 +59,44 @@ describe('paired web workspace directory settings sync', () => {
     callEnvironmentEnvelopeMock.mockReset()
   })
 
+  it('pins account settings to the pairing and never persists local switch state', async () => {
+    webRuntimeState.activeEnvironment = makeEnv('switch', 1)
+    const settings = {
+      automaticAccountSwitching: true,
+      hostSettingWrites: ['automaticAccountSwitching']
+    }
+    callRuntimeResultMock.mockResolvedValue({ settings })
+    const api = createWebSettingsApi().settings
+    expect((await api.get!()).automaticAccountSwitching).toBe(true)
+    expect(getStoredSettings().automaticAccountSwitching).toBeUndefined()
+    const patch = { automaticAccountSwitching: false }
+    callEnvironmentEnvelopeMock.mockResolvedValueOnce({
+      id: 'req-1',
+      ok: true,
+      result: { settings: { ...settings, ...patch } },
+      _meta: { runtimeId: 'rt-switch' }
+    })
+    expect((await api.set!(patch)).automaticAccountSwitching).toBe(false)
+    expect(callEnvironmentEnvelopeMock).toHaveBeenCalledWith(
+      'switch',
+      'settings.update',
+      patch,
+      15_000,
+      1
+    )
+    callEnvironmentEnvelopeMock.mockResolvedValueOnce({
+      id: 'req-2',
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', message: 'Switch rejected' }
+    })
+    await expect(api.set!({ automaticAccountSwitching: true })).rejects.toThrow('Switch rejected')
+    await api.get!()
+    webRuntimeState.activeEnvironment = makeEnv('switch', 2)
+    expect(api.getSync!()?.automaticAccountSwitching).toBe(false)
+    await expect(api.set!(patch)).rejects.toThrow('not enabled')
+    expect(callEnvironmentEnvelopeMock).toHaveBeenCalledTimes(2)
+  })
+
   it('surfaces failed workspaceDir/nestWorkspaces writes without pre-committing them locally', async () => {
     webRuntimeState.activeEnvironment = makeEnv('env-a', 1)
     writeStoredSettings({
