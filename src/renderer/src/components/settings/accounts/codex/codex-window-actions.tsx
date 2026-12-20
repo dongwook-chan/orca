@@ -129,15 +129,17 @@ export function useCodexWindowActions(model: AccountsPaneSectionModel) {
         if (!mounted.current) {
           return
         }
-        job = await callRuntimeRpc<CodexWindowProgress>(
+        const status = await callRuntimeRpc<CodexWindowProgress | null>(
           owner,
           'accounts.codexWindowStatus',
           { requestId },
           options
         )
-        if (!job) {
-          throw new Error('Window request no longer available.')
+        if (!status) {
+          setProgress('lost')
+          return
         }
+        job = status
         setProgress(job)
       }
     } catch {

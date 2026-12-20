@@ -2,7 +2,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { z } from 'zod'
 import { parseWslUncPath } from '../../../shared/file-access/wsl-paths'
-import { withCliRuntimeOnPath } from '../../../shared/shell/command-resolution/node-cli-command-resolution'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
+import { withCliRuntimeOnPathAsync } from '../../../shared/shell/command-resolution/node-cli-command-async-resolution'
 import {
   buildConfiguredProxyEnv,
   type NetworkProxySettings
@@ -11,19 +12,21 @@ import { resolveCodexCommandForSpawn } from '../../codex-cli/command'
 import { terminateCodexProbeChild } from '../../codex-cli/codex-probe-termination'
 import { buildWslCodexCommand } from '../../rate-limits/providers/codex/codex-app-server-spawn'
 import { spawnProcessOnWorkerThread } from '../../worker-thread-child-process/worker-thread-child-process'
-import { resolveWslInteropSpawnCwd } from '../../wsl/execution/wsl-interop-spawn-directory'
+import { resolveWslInteropSpawnCwdAsync } from '../../wsl/execution/wsl-interop-spawn-directory'
 
 const preferences = [/^gpt-6-luna$/, /luna/, /nano/, /mini/, /terra/, /^gpt-5\.5$/, /sol/, /astra/]
 const models = new Map<string, string>()
-const catalog = z.object({
-  models: z.array(
-    z.object({
-      slug: z.string(),
-      visibility: z.string().optional(),
-      priority: z.number().nullish()
-    })
-  )
-})
+const catalog = lazyZodSchema(() =>
+  z.object({
+    models: z.array(
+      z.object({
+        slug: z.string(),
+        visibility: z.string().optional(),
+        priority: z.number().nullish()
+      })
+    )
+  })
+)
 
 function rank(slug: string): number {
   const index = preferences.findIndex((rule) => rule.test(slug.toLowerCase()))
@@ -69,6 +72,8 @@ export async function createWindowCli(home: string, proxy: NetworkProxySettings)
   if (!wsl) {
     Object.assign(env, buildConfiguredProxyEnv(proxy), { CODEX_HOME: home })
   }
+  const spawnEnv = await withCliRuntimeOnPathAsync(program, env)
+  const cwd = wsl ? await resolveWslInteropSpawnCwdAsync() : home
   return (args, timeout) =>
     new Promise((resolve, reject) => {
       const commandArgs = ['-c', 'cli_auth_credentials_store=file', ...args]
@@ -79,8 +84,8 @@ export async function createWindowCli(home: string, proxy: NetworkProxySettings)
       const child = spawnProcessOnWorkerThread({
         program: guest?.command ?? program,
         args: guest?.args ?? commandArgs,
-        env: withCliRuntimeOnPath(program, env),
-        cwd: guest ? resolveWslInteropSpawnCwd() : home
+        env: spawnEnv,
+        cwd
       })
       let stdout = ''
       let stderr = ''

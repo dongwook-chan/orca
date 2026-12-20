@@ -13,7 +13,7 @@ import {
   resolveCodexHomeProcessLockKey,
   withCodexHomeProcessLock
 } from '../../codex-cli/codex-home-process-lock'
-import { writeFileAtomicallyIfUnchanged } from '../../filesystem/atomic-file-publication'
+import { publishWindowCredentialOffMain } from '../../codex/trust/project-trust/codex-project-trust-worker-client'
 import type { Store } from '../../persistence/loading-store/store'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
 import { requestCodexBackend } from '../../rate-limits/providers/codex/codex-app-server-spawn'
@@ -54,10 +54,7 @@ export async function withWindowHome<T>(
     } finally {
       const refreshed = await readCredential(auth, account)
       if (refreshed !== original && compareCodexAuthFreshness(refreshed, original) !== -1) {
-        writeFileAtomicallyIfUnchanged(source, original, refreshed, {
-          mode: 0o600,
-          credential: true
-        })
+        await publishWindowCredentialOffMain(home, original, refreshed)
       }
     }
   } finally {

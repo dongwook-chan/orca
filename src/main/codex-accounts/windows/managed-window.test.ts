@@ -1,9 +1,15 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { it, expect } from 'vitest'
+import { it, expect, vi } from 'vitest'
 import { withWindowHome } from './managed-window'
 import { sendWindowRequest } from './window-cli'
+
+vi.mock('../../codex/trust/project-trust/codex-project-trust-worker-spawn', async () => ({
+  spawnCodexProjectTrustWorker: (
+    await import('../../codex/trust/project-trust/codex-project-trust-worker.test-fixture')
+  ).codexProjectTrustTestWorker.factory
+}))
 
 function credential(accountId: string, token: string) {
   return JSON.stringify({
@@ -32,6 +38,9 @@ it('recovers only the matching refreshed credential without replacing a concurre
       await writeFile(join(probe, 'auth.json'), credential('account', 'rotated'))
     })
     expect(await readFile(path, 'utf8')).toBe(credential('account', 'rotated'))
+    if (process.platform !== 'win32') {
+      expect((await stat(path)).mode & 0o777).toBe(0o600)
+    }
     await withWindowHome(account, home, async (probe) => {
       await writeFile(join(probe, 'auth.json'), credential('account', 'probe'))
       await writeFile(path, credential('account', 'concurrent'))
