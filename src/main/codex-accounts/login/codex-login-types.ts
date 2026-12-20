@@ -27,6 +27,7 @@ export type CodexLoginSpawnRequest = {
 
 export type CodexLoginSessionDependencies = {
   copyLink?: boolean
+  privateStaging?: boolean
   wslCommand: string
   spawn: (request: CodexLoginSpawnRequest) => CodexLoginChild
   killProcessTree: (
@@ -47,3 +48,16 @@ export type LoginCancellation = {
   isCancelled: () => boolean
   setSpawnedCancel: (cancel: () => boolean) => void
 }
+
+export const RECOVERY_ENV_KEYS = [
+  'OPENAI_API_KEY',
+  'CODEX_API_KEY',
+  'OPENAI_BASE_URL',
+  'CODEX_OSS_BASE_URL',
+  'CODEX_AUTH_URL',
+  'CODEX_TOKEN_URL',
+  'CODEX_AUTH_ISSUER',
+  'CODEX_REFRESH_TOKEN_URL_OVERRIDE',
+  'CODEX_REVOKE_TOKEN_URL_OVERRIDE',
+  'CODEX_CHATGPT_BASE_URL'
+]

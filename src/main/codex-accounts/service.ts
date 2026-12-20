@@ -57,10 +57,8 @@ export class CodexAccountService {
   private readonly mutations: HostAccountMutationQueue
   readonly accountMutationIdle = () => this.mutations.idle()
 
-  private serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
-    return this.mutations.person(operation)
-  }
   private readonly renameListeners = new Set<() => void>()
+  readonly recovery: CodexAccountRegistration['recovery']
   private cancelPendingCodexLogin: (() => boolean) | null = null
   private pendingLoginUrl: string | null = null
   private readonly pendingLoginUrlListeners = new Set<(url: string | null) => void>()
@@ -93,7 +91,7 @@ export class CodexAccountService {
       rateLimits,
       runtimeHome,
       managedHomePaths: this.managedHomePaths,
-      serializeMutation: (operation) => this.serializeMutation(operation),
+      serializeMutation: (operation) => this.mutations.person(operation),
       getSnapshot: () => this.selection.snapshot(),
       toSummary: (account) =>
         toCodexManagedAccountSummary(account, store.getSettings().managedAccountDisplayNames)
@@ -115,6 +113,7 @@ export class CodexAccountService {
       discardResetAttempts: (accountId) => this.resetCredits.discardForRemovedAccount(accountId)
     })
     this.registration = new CodexAccountRegistration({
+      mutations: this.mutations,
       store,
       rateLimits,
       runtimeHome,
@@ -125,6 +124,7 @@ export class CodexAccountService {
       managedHomes: this.managedHomes,
       login: (managedHomePath) => this.runCodexLogin(managedHomePath)
     })
+    this.recovery = this.registration.recovery
     // Host homes finish within this tick; a WSL home's check runs in the distro, off the main thread.
     void this.configMirror.safeSyncToManagedHomes()
   }
@@ -140,7 +140,7 @@ export class CodexAccountService {
 
   async addAccount(target?: CodexAccountAddTarget): Promise<CodexRateLimitAccountsState> {
     this.supersedePendingLogin()
-    return this.serializeMutation(() =>
+    return this.mutations.person(() =>
       this.registration.add(target, (home) => this.runCodexLogin(home, undefined, target?.copyLink))
     )
   }
@@ -152,7 +152,7 @@ export class CodexAccountService {
   ): Promise<CodexRateLimitAccountsState> {
     this.supersedePendingLogin()
     const login = (home: string): Promise<void> => this.runCodexLogin(home, channel)
-    return this.serializeMutation(() =>
+    return this.mutations.person(() =>
       accountId
         ? this.registration.reauthenticate(accountId, undefined, login)
         : this.registration.add({ runtime: 'host' }, login)
@@ -192,6 +192,7 @@ export class CodexAccountService {
   // Cancel before queueing: abandoned logins hold the slot needed by later user account actions.
   // Background resets share the queue without superseding logins.
   private supersedePendingLogin(): void {
+    this.recovery.cancel()
     if (this.cancelPendingLogin()) {
       console.info('[codex-accounts] Cancelled a pending Codex login superseded by a new request.')
     }
@@ -202,7 +203,7 @@ export class CodexAccountService {
     sourceHome: string,
     target?: CodexAccountAddTarget
   ): Promise<CodexRateLimitAccountsState> {
-    return this.serializeMutation(() => this.registration.addFromHome(sourceHome, target))
+    return this.mutations.person(() => this.registration.addFromHome(sourceHome, target))
   }
 
   async reauthenticateAccount(
@@ -210,12 +211,12 @@ export class CodexAccountService {
     options?: CodexAccountReauthenticateOptions
   ): Promise<CodexRateLimitAccountsState> {
     this.supersedePendingLogin()
-    return this.serializeMutation(() => this.registration.reauthenticate(accountId, options))
+    return this.mutations.person(() => this.registration.reauthenticate(accountId, options))
   }
 
   async removeAccount(accountId: string): Promise<CodexRateLimitAccountsState> {
     this.supersedePendingLogin()
-    return this.serializeMutation(() => this.selection.remove(accountId))
+    return this.mutations.person(() => this.selection.remove(accountId))
   }
 
   // Outside the mutation queue: a pending sign-in can hold it for minutes, and this
@@ -266,7 +267,7 @@ export class CodexAccountService {
   }
 
   markAccountSignedOut(accountId: string, signedOutAt: number): Promise<void> {
-    return this.serializeMutation(async () => {
+    return this.mutations.person(async () => {
       const next = markManagedAccountSignedOut(
         this.store.getSettings().codexManagedAccounts,
         accountId,

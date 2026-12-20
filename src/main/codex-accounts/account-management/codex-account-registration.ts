@@ -10,6 +10,8 @@ import type {
   CodexManagedAccount,
   CodexRateLimitAccountsState
 } from '../../../shared/agent-accounts/managed-account-types'
+import { CodexAccountRecovery } from './codex-account-recovery'
+import type { HostAccountMutationQueue } from '../../providers/accounts/host-account-mutation-queue'
 import type { Store } from '../../persistence/loading-store/store'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
 import type { CodexRuntimeHomeService } from '../runtime-home-service'
@@ -32,7 +34,8 @@ import {
 import type { CodexAccountSelectionTarget } from '../../../shared/agent-accounts/codex/codex-selection-lane'
 import { hostSystemDefaultUsageId } from '../../../shared/agent-accounts/host-system-default-usage'
 
-type CodexAccountRegistrationDependencies = {
+export type CodexAccountRegistrationDependencies = {
+  mutations: HostAccountMutationQueue
   store: Store
   rateLimits: RateLimitService
   runtimeHome: CodexRuntimeHomeService
@@ -59,7 +62,11 @@ function removeStagingHome(stagingHomePath: string): void {
 }
 
 export class CodexAccountRegistration {
-  constructor(private readonly dependencies: CodexAccountRegistrationDependencies) {}
+  readonly recovery: CodexAccountRecovery
+
+  constructor(private readonly dependencies: CodexAccountRegistrationDependencies) {
+    this.recovery = new CodexAccountRecovery(dependencies)
+  }
 
   async add(
     target?: CodexAccountAddTarget,

@@ -72,7 +72,9 @@ async function runCodexLoginProcess(
   const authJsonPath = join(managedHomePath, 'auth.json')
   const initialAuthSnapshot = wslInfo ? null : readLoginAuthSnapshot(authJsonPath)
   const authenticated = () =>
-    !wslInfo && loginAuthChanged(initialAuthSnapshot, readLoginAuthSnapshot(authJsonPath))
+    !dependencies.privateStaging &&
+    !wslInfo &&
+    loginAuthChanged(initialAuthSnapshot, readLoginAuthSnapshot(authJsonPath))
   if (cancellation.isCancelled()) {
     throw new Error(CODEX_LOGIN_CANCELLED_MESSAGE)
   }
@@ -85,6 +87,7 @@ async function runCodexLoginProcess(
     return copyCodexLoginLink({
       command: wslInfo ? dependencies.wslCommand : (hostCodexCommand ?? 'codex'),
       home: managedHomePath,
+      privateStaging: dependencies.privateStaging,
       wsl: wslInfo,
       timeoutMs: loginTimeoutMs,
       cancellation,
@@ -260,7 +263,7 @@ async function runCodexLoginProcess(
           resolvePromise()
           return
         }
-        const trimmedOutput = output.trim()
+        const trimmedOutput = dependencies.privateStaging ? '' : output.trim()
         rejectPromise(
           new Error(
             trimmedOutput

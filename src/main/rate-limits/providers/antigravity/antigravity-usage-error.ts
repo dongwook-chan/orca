@@ -10,7 +10,7 @@ import {
   antigravityUsageFailed,
   antigravityUsageUnavailable
 } from './antigravity-usage-credential-gate'
-import { readAntigravityErrorEnvelope } from './antigravity-usage-response'
+import { readAntigravityErrorEnvelope, stdoutShowsModelTurn } from './antigravity-usage-response'
 
 export const ANTIGRAVITY_USAGE_FAILURE_REASONS: Partial<Record<UsageRateLimitFailureKind, string>> =
   {
@@ -121,6 +121,45 @@ function classifyStructured(error: StructuredAgyError): AntigravityUsageFailure 
     return { failureKind: 'server', signedOut: false }
   }
   return null
+}
+
+/** A CLI sign-in hint alone cannot distinguish a revoked grant from an offline refresh. */
+function confirmedAntigravityRejection(output: string): boolean {
+  const errors = parseStructuredErrors(output)
+  return (
+    !isProxyAuthenticationError(output) &&
+    errors.length > 0 &&
+    errors.every(
+      (error) =>
+        classifyStructured(error)?.signedOut === true &&
+        (error.error_code == null || error.error_code === 401) &&
+        (error.status == null || error.status === 'UNAUTHENTICATED')
+    )
+  )
+}
+
+export function reportSilentAuth(
+  result: {
+    code: number | null
+    signal?: string | null
+    stdout: string
+    stderr: string
+    sawModelTurn?: boolean
+  },
+  reading: boolean,
+  report: (verdict: 'valid' | 'rejected') => void
+): void {
+  if (!result.signal && !result.sawModelTurn && !stdoutShowsModelTurn(result.stdout)) {
+    if (reading && result.code === 0) {
+      report('valid')
+    } else if (
+      !reading &&
+      result.code === 1 &&
+      confirmedAntigravityRejection(`${result.stdout}\n${result.stderr}`)
+    ) {
+      report('rejected')
+    }
+  }
 }
 
 // Structured errors outrank prose; an unknown diagnostic supplies no failure cause.

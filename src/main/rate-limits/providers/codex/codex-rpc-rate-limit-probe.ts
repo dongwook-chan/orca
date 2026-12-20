@@ -12,9 +12,10 @@ import { withMacTailscaleDnsHint } from '../../../network/macos-tailscale-dns-di
 import { mapCodexRpcRateLimits, type RpcRateLimitsResponse } from './codex-rpc-rate-limit-mapper'
 import {
   classifyCodexProbeContact,
-  classifyCodexRpcErrorFailureKind,
-  type CodexProbeContact
+  classifyCodexRpcErrorFailureKind
 } from './codex-rpc-failure-kind'
+import type { CodexAppServerBaseOptions, CodexAppServerRpcResult } from './codex-rpc-probe-types'
+export type { CodexRpcRateLimitChild } from './codex-rpc-probe-types'
 import type { CodexRateLimitFetchOptions } from './codex-rate-limit-fetch-options'
 import { abortedCodexRateLimitResult } from './codex-rate-limit-fetch-result'
 import { mapRpcConsumeOutcome } from './codex-reset-credit-client'
@@ -27,49 +28,13 @@ const JSON_RPC_METHOD_NOT_FOUND = -32601
 export class CodexRpcMethodUnsupportedError extends Error {}
 
 type RpcResponse = { id: number; result?: unknown; error?: { code: number; message: string } }
-type RpcDataStream = {
-  on(event: 'data', listener: (chunk: Buffer) => void): unknown
-  off(event: 'data', listener: (chunk: Buffer) => void): unknown
-}
-type RpcInputStream = {
-  write(data: string): unknown
-  on(event: 'error', listener: (error: Error) => void): unknown
-  off(event: 'error', listener: (error: Error) => void): unknown
-}
-type CodexRpcCloseListener = (code: number | null, signal: NodeJS.Signals | null) => void
 
-export type CodexRpcRateLimitChild = {
-  stdin: RpcInputStream
-  stdout: RpcDataStream
-  stderr: RpcDataStream
-  on(event: 'error', listener: (error: Error) => void): unknown
-  on(event: 'close', listener: CodexRpcCloseListener): unknown
-  once(event: 'close', listener: CodexRpcCloseListener): unknown
-  off(event: 'error', listener: (error: Error) => void): unknown
-  off(event: 'close', listener: CodexRpcCloseListener): unknown
-}
-
-type CodexAppServerBaseOptions = {
-  child: CodexRpcRateLimitChild
-  codexCommand: string
-  initTimeoutMs: number
-  rpcTimeoutMs: number
-  signal?: AbortSignal
-  onSpawnError?: (error: Error) => void
-  onContact?: (contact: CodexProbeContact) => void
-  terminate: () => Promise<void>
-}
-
-type CodexAppServerRpcResult =
-  | { kind: 'ok'; result: unknown }
-  | { kind: 'rpc-error'; code: number; message: string; stderr: string }
-  | { kind: 'spawn-error'; error: Error; stderr: string }
-  | { kind: 'exit'; code: number | null; signal: NodeJS.Signals | null; stderr: string }
-  | { kind: 'timeout'; stderr: string }
-  | { kind: 'aborted' }
-
-function runCodexAppServerRequest(
-  options: CodexAppServerBaseOptions & { method: string; params?: unknown }
+export function runCodexAppServerRequest(
+  options: CodexAppServerBaseOptions & {
+    method: 'account/rateLimits/read' | 'account/rateLimitResetCredit/consume'
+    params?: unknown
+    acceptAccount?: (reply: unknown) => boolean
+  }
 ): Promise<CodexAppServerRpcResult> {
   return new Promise<CodexAppServerRpcResult>((resolve) => {
     const { child, signal } = options
@@ -77,6 +42,7 @@ function runCodexAppServerRequest(
     let stderr = ''
     let resolved = false
     let rpcId = 0
+    let accountReadId: number | null = null
     let requestId: number | null = null
     let timeout: ReturnType<typeof setTimeout> | null = null
 
@@ -169,26 +135,40 @@ function runCodexAppServerRequest(
         }
         try {
           const message = JSON.parse(line) as RpcResponse
-          if (message.id == null) {
+          if (message.id == null || resolved) {
             continue
           }
-          if (message.id === initId) {
+          const initializing = message.id === initId && accountReadId === null
+          if (requestId === null && (initializing || message.id === accountReadId)) {
             if (message.error) {
-              settleRpcError(message.error)
+              if (options.acceptAccount) {
+                settle({ kind: 'aborted' }, true)
+              } else {
+                settleRpcError(message.error)
+              }
               return
             }
             armRpcDeadline(options.rpcTimeoutMs)
             try {
-              child.stdin.write(
-                `${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`
-              )
+              if (initializing) {
+                child.stdin.write(
+                  `${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`
+                )
+                if (options.acceptAccount) {
+                  accountReadId = sendRpc('account/read', { refreshToken: false })
+                  continue
+                }
+              } else if (!options.acceptAccount?.(message.result)) {
+                settle({ kind: 'aborted' }, true)
+                return
+              }
               requestId = sendRpc(options.method, options.params)
             } catch (error) {
               onStdinError(error instanceof Error ? error : new Error(String(error)))
             }
             continue
           }
-          if (requestId === null || message.id !== requestId || resolved) {
+          if (requestId === null || message.id !== requestId) {
             continue
           }
           if (message.error) {

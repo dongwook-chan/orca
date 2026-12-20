@@ -16,6 +16,7 @@ import type { NetworkProxySettings } from '../../../../shared/network/network-pr
 import type { AntigravityCredentialSlot } from '../../../antigravity/native-credential-slot'
 import {
   ANTIGRAVITY_SIGN_IN_HOLD_RETRY_AT_MS,
+  ANTIGRAVITY_USAGE_SUBCOMMAND_ARGS,
   ANTIGRAVITY_USAGE_TIMEOUT_MS,
   ANTIGRAVITY_VERSION_ARGS,
   ANTIGRAVITY_VERSION_TIMEOUT_MS,
@@ -54,6 +55,7 @@ import {
   ANTIGRAVITY_UNSUPPORTED_USAGE_COMMAND_REASON,
   antigravitySpawnFailureMessage,
   buildMissingAntigravityReadingResult,
+  reportSilentAuth,
   stderrShowsInteractiveSignIn
 } from './antigravity-usage-error'
 
@@ -81,6 +83,8 @@ export type AntigravityUsageDependencies = {
 }
 
 export type FetchAntigravityRateLimitsOptions = AntigravityUsageDependencies & {
+  /** Require silent usage and report only evidence from a completed CLI invocation. */
+  onSilentAuth?: (result: 'valid' | 'rejected') => void
   beforeUsage?: (target: LocalAccountRuntimeTarget) => Promise<BeforeAntigravityUsageResult>
   signal?: AbortSignal
   /** A WSL target reads the agy installed and signed in inside that distro. */
@@ -262,6 +266,10 @@ async function readAntigravityUsage(
     return versionGate.limits
   }
 
+  const args = antigravityUsageArgsForVersion(versionGate.version)
+  if (options.onSilentAuth && args !== ANTIGRAVITY_USAGE_SUBCOMMAND_ARGS) {
+    return unavailable(ANTIGRAVITY_UNSUPPORTED_USAGE_COMMAND_REASON, 'usage-unavailable', now())
+  }
   const beforeBlocked = await checkAntigravityBeforeUsageGate({
     beforeResult: options.beforeUsage ? await options.beforeUsage(target) : undefined,
     detectedVersion: versionGate.version,
@@ -272,10 +280,7 @@ async function readAntigravityUsage(
   if (beforeBlocked) {
     return beforeBlocked
   }
-  const result = await run(
-    antigravityUsageArgsForVersion(versionGate.version),
-    ANTIGRAVITY_USAGE_TIMEOUT_MS
-  )
+  const result = await run(args, ANTIGRAVITY_USAGE_TIMEOUT_MS)
 
   const reading = parseAntigravityUsageStdout(result.stdout)
   // Check valid reading before model-turn evidence (even on timeout/abort) so a billed turn latches unsupported immediately.
@@ -302,6 +307,9 @@ async function readAntigravityUsage(
   }
   if (result.timedOut) {
     return timedOut(now())
+  }
+  if (options.onSilentAuth) {
+    reportSilentAuth(result, Boolean(reading), options.onSilentAuth)
   }
   if (!reading) {
     return buildMissingAntigravityReadingResult(result, now())
