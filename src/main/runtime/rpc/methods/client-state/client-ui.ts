@@ -1,3 +1,5 @@
+import { uiForCaller } from './ui-for-caller'
+import { checkSubscriptionWrite, desktopAccountFields } from './desktop-account-fields'
 import { normalizeJiraQuickFilterState } from '../../../../../shared/jira/jira-quick-filters'
 import { JiraQuickFilterStateParam } from '../../../../../shared/rpc-contract/jira/jira-quick-filter-params'
 import {
@@ -5,10 +7,7 @@ import {
   mutateJiraSavedFilterState
 } from '../../../../../shared/jira/jira-saved-filters'
 import { JiraSavedFilterMutationParam } from '../../../../../shared/rpc-contract/jira/jira-saved-filter-params'
-import {
-  omitPairingLocalUiFields,
-  type PairedUiState
-} from '../../../../../shared/remote-runtime/pairing/pairing-local-ui-fields'
+import { omitPairingLocalUiFields } from '../../../../../shared/remote-runtime/pairing/pairing-local-ui-fields'
 import type { PersistedUIState } from '../../../../../shared/orca-profiles/persisted-ui-state-types'
 import { isWorkspaceHostScope } from '../../../../../shared/orcad-migration/orcad-migration-client-state-value-validation'
 import { defineMethod, InvalidArgumentError, type RpcContext } from '../../core'
@@ -39,22 +38,6 @@ import {
   assertTerminalQuickCommandMutationReadableForClient,
   projectTerminalQuickCommandsForClient
 } from '../terminal/terminal-quick-command-client-capabilities'
-
-function uiForCaller(
-  state: PersistedUIState,
-  context: Pick<RpcContext, 'clientKind' | 'pairedDeviceParentId' | 'runtime'>
-): PairedUiState & Pick<PersistedUIState, 'hideWorkspacesFromOtherDevices'> {
-  const committedState: PersistedUIState = {
-    ...state,
-    trustedOrcaHooks:
-      context.runtime.getCommittedTrustedOrcaHooks?.() ?? state.trustedOrcaHooks ?? {}
-  }
-  const ui = omitPairingLocalUiFields(committedState)
-  // Presence tells the phone this host shares the filter; older hosts omit it, preserving the phone's local value.
-  return isHostOwnPhone(context)
-    ? { ...ui, hideWorkspacesFromOtherDevices: state.hideWorkspacesFromOtherDevices === true }
-    : ui
-}
 
 const isPairedDesktopPerson = (ctx: RpcContext): boolean =>
   ctx.callerScope?.kind === 'runtime-paired' &&
@@ -129,6 +112,7 @@ export const CLIENT_UI_METHODS = [
     params: null,
     handler: (_params, context) => ({
       settings: projectSettingsForCaller(context.runtime.getClientSettings(), context),
+      ...desktopAccountFields(context),
       ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
     })
   }),
@@ -139,6 +123,7 @@ export const CLIENT_UI_METHODS = [
     params: SettingsUpdate,
     handler: async (params, context) => {
       const { runtime, clientKind, caller, plugin } = context
+      checkSubscriptionWrite(params, context)
       // A person at a paired desktop app: never the orca CLI (this host's or a pairing's), a phone or a browser.
       if (
         (PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS.some((key) => params[key] !== undefined) ||
@@ -149,7 +134,12 @@ export const CLIENT_UI_METHODS = [
       }
       if (
         (params.automaticAccountSwitching !== undefined ||
+          params.automaticAccountFiveHourPercent !== undefined ||
+          params.automaticAccountWeeklyPercent !== undefined ||
+          params.automaticAccountReturn !== undefined ||
+          params.automaticAccountSwitchStrategy !== undefined ||
           params.experimentalAccountSwitching !== undefined ||
+          params.reserveAccounts !== undefined ||
           params.pausedAccounts !== undefined) &&
         (clientKind === 'mobile' || plugin || isAgentRpcCaller(caller))
       ) {
@@ -168,6 +158,7 @@ export const CLIENT_UI_METHODS = [
       }
       return {
         settings: projectSettingsForCaller(await runtime.updateClientSettings(params), context),
+        ...desktopAccountFields(context),
         ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
       }
     }

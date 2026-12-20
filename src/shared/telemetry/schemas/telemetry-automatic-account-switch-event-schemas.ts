@@ -31,6 +31,7 @@ export const automaticAccountSwitchOutcomeSchema = lazyZodSchema(() =>
 export type AutomaticAccountSwitchOutcome = z.infer<typeof automaticAccountSwitchOutcomeSchema>
 
 export const AUTOMATIC_ACCOUNT_SWITCH_SKIP_REASONS = [
+  'reserve-held',
   'no-other-account',
   'all-cooling-down',
   'all-paused',

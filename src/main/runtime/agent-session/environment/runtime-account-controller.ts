@@ -244,6 +244,8 @@ export class RuntimeAccountController {
     return this.requireServices().codexAccounts.selectAccountForTarget(accountId, target)
   }
 
+  readonly codexWindows = () => this.requireServices().codexAccounts.windowOperations
+
   async consumeCodexResetCredit(
     idempotencyKey: string,
     expectedScope: CodexResetCreditExpectedScope

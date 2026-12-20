@@ -1,3 +1,7 @@
+import { loadSubscriptionDates } from '../../applying-settings/subscription-dates-update'
+import { mergeReserves } from '../../applying-settings/reserve-accounts-update'
+import { QuotaStopsSchema } from '../../../../shared/settings/reserve-accounts'
+import { loadPendingReturns } from '../../../providers/accounts/account-return-state'
 import { normalizeAgentDefaultSurface } from '../../../../shared/native-chat/settings/native-chat-providers'
 import { normalizeUsageLimitAutoContinueDefaultOn } from '../../../../shared/native-chat/settings/native-chat-usage-limit-auto-continue'
 import { normalizeNativeChatAppearanceSettings } from '../../../../shared/native-chat/settings/native-chat-appearance-settings'
@@ -43,6 +47,7 @@ import { normalizeWslHostsDefaultOn } from '../../../../shared/remote-runtime/ws
 import { ONE_SHOT_MIGRATION_MARKERS } from './new-profile-cohort-seeds'
 import { isTaskViewPresetId } from '../../../../shared/work-items/task-preset-query'
 import { normalizeAllowedUncHosts } from '../../../../shared/file-access/unc-host'
+import { readHostOwnedSetting } from '../../../../shared/settings/host-owned-settings'
 import { normalizePausedAccounts } from '../../../../shared/settings/paused-accounts'
 import { normalizeWorkspaceDirHistory } from '../../../../shared/worktree/paths/orca-workspace-layout'
 
@@ -235,6 +240,28 @@ export function normalizeLoadedGlobalSettings(
       seedDefaults: true
     }),
     allowedUncHosts: normalizeAllowedUncHosts(parsed.settings?.allowedUncHosts),
+    automaticAccountFiveHourPercent: readHostOwnedSetting(
+      parsed.settings ?? {},
+      'automaticAccountFiveHourPercent'
+    ),
+    automaticAccountWeeklyPercent: readHostOwnedSetting(
+      parsed.settings ?? {},
+      'automaticAccountWeeklyPercent'
+    ),
+    automaticAccountReturn: readHostOwnedSetting(parsed.settings ?? {}, 'automaticAccountReturn'),
+    subscriptionDateEdit: undefined,
+    accountSubscriptionDates: loadSubscriptionDates(parsed.settings ?? {}),
+    reserveAccounts: mergeReserves(
+      undefined,
+      parsed.settings?.reserveAccounts,
+      parsed.settings ?? {}
+    ),
+    confirmedAccountStops: QuotaStopsSchema.safeParse(parsed.settings?.confirmedAccountStops).data,
+    pendingAccountReturns: loadPendingReturns(parsed.settings ?? {}),
+    automaticAccountSwitchStrategy: readHostOwnedSetting(
+      parsed.settings ?? {},
+      'automaticAccountSwitchStrategy'
+    ),
     pausedAccounts: normalizePausedAccounts(parsed.settings?.pausedAccounts, {
       claude: parsed.settings?.claudeManagedAccounts,
       codex: parsed.settings?.codexManagedAccounts

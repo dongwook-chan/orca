@@ -1,3 +1,4 @@
+import type { SubscriptionDateControl } from './SubscriptionDateField'
 import type { ObservedAccountUsage } from '@/lib/provider-accounts/observed-account-plans'
 import type { Dispatch, SetStateAction } from 'react'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
@@ -18,6 +19,18 @@ import type { SettingsHostScope } from '../host-scope/settings-host-scope'
 import type { LocalAccountRuntime } from '../../../lib/provider-accounts/account-runtime-label'
 import type { AutomaticAccountSwitchProvider } from '../../../../../shared/settings/host-owned-settings'
 import type { AccountsPaneOrder } from './accounts-pane-order'
+
+export type ReserveAction = {
+  subscription?: SubscriptionDateControl
+  reserved: boolean
+  disabled: boolean
+  onToggle: () => void
+}
+export type ReserveControl = (
+  provider: AutomaticAccountSwitchProvider,
+  account: { id: string; createdAt: number },
+  busy: boolean
+) => ReserveAction
 
 export type AccountsPanePaused = {
   isPaused: (provider: AutomaticAccountSwitchProvider, id: string) => boolean
@@ -116,6 +129,7 @@ export type ClaudeAccountActionRunner = (
 export type AccountsPaneSectionModel = {
   settings: GlobalSettings
   accountOrder?: AccountsPaneOrder
+  reserveControl?: ReserveControl
   pausedAccounts?: AccountsPanePaused
   /** Host whose accounts the pane lists and mutates. */
   accountOwner: RuntimeClientTarget

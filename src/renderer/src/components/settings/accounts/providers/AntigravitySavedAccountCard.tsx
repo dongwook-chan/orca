@@ -1,3 +1,4 @@
+import type { ReserveAction } from '../accounts-pane-types'
 import { LogIn } from 'lucide-react'
 import type { Translate } from '@/i18n/use-translate'
 import type { AntigravityAccountSummary } from '../../../../../../shared/agent-accounts/antigravity/antigravity-account-types'
@@ -31,6 +32,7 @@ export function AntigravitySavedAccountCard({
   selecting,
   limits,
   unreadStatus,
+  reserve,
   paused = false,
   adc,
   expiredTag,
@@ -55,6 +57,7 @@ export function AntigravitySavedAccountCard({
   limits?: ProviderRateLimits
   /** Why an inactive account has no reading, once its host has tried; nullish otherwise. */
   unreadStatus: InactiveAntigravityReadStatus | undefined | null
+  reserve?: ReserveAction
   paused?: boolean
   adc: boolean
   expiredTag: string
@@ -93,7 +96,7 @@ export function AntigravitySavedAccountCard({
   const menuSignInAgain = !expired && signInAgain
   const current = active && !drifted && !adc && !expired
   const moreMenu =
-    current || rename || menuSignInAgain || onTogglePause || canRemove ? (
+    current || rename || menuSignInAgain || reserve || onTogglePause || canRemove ? (
       <AccountRowMoreMenu
         accountLabel={label}
         reapply={current ? { disabled: busy || isEditing, onSelect } : undefined}
@@ -112,6 +115,7 @@ export function AntigravitySavedAccountCard({
               }
             : undefined
         }
+        reserve={reserve}
         pause={onTogglePause ? { paused, disabled: busy, onToggle: onTogglePause } : undefined}
         remove={
           canRemove
@@ -126,6 +130,8 @@ export function AntigravitySavedAccountCard({
     ) : null
   return (
     <AccountCard
+      subscription={reserve?.subscription}
+      reserved={reserve?.reserved}
       accountId={account.id}
       orderHandle={orderHandle}
       stackActions={expired}

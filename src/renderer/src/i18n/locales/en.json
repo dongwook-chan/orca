@@ -28196,6 +28196,27 @@
     "addTypedPathCode": "Add <path/>"
   },
   "accounts": {
+    "window": {
+      "all": "Open all unstarted 5-hour windows ({{total}})",
+      "single": "Open 5-hour window",
+      "title": "Open 5-hour windows ({{total}})",
+      "cost": "Orca will send a short request to each listed account on {{host}}. This uses real Codex quota. Your active account and running sessions stay unchanged.",
+      "cancel": "Cancel",
+      "confirm": "Send request",
+      "checking": "Checking usage",
+      "sending": "Sending request",
+      "verifying": "Checking window",
+      "done": "5-hour window results",
+      "confirmed": "Confirmed",
+      "unconfirmed": "Replied, start unconfirmed",
+      "skipped": "Skipped",
+      "failed": "Failed",
+      "lost": "Could not get the result. Refresh usage before trying again.",
+      "step": "{{stage}} ({{index}}/{{total}}) · {{account}}",
+      "dismiss": "Dismiss",
+      "search": "unstarted 5-hour windows",
+      "idle": "Not started yet"
+    },
     "directory": {
       "selected": "Current accounts",
       "keep": "Running sessions stay on the previous account.",
@@ -28206,7 +28227,7 @@
       "search": "Search all providers and accounts",
       "refresh": "Refresh Claude and Codex usage",
       "more": "More providers",
-      "order": "Drag to set priority. You can still switch to paused accounts manually.",
+      "order": "Drag accounts to change their order. You can still switch to paused accounts manually.",
       "auto": "Try the next eligible account when a usage limit is reached.",
       "switch": "Switch",
       "details": "Details",
@@ -28233,6 +28254,7 @@
       "googleCode": "Enter the code from Google"
     },
     "automaticSwitchReason": {
+      "reserveHeld": "Orca kept {{agent}} reserves on hold because it could not confirm that all regular accounts reached their limits.",
       "noOtherAccount": "{{agent}} is out of usage. You only have one {{agent}} account saved, so there's nothing to switch to.",
       "allCoolingDown": "All saved {{agent}} accounts are out of usage. This chat will continue once one resets.",
       "allCoolingDownModel": "All saved {{agent}} accounts are out of {{model}} usage. This chat will continue once one resets.",
@@ -28560,7 +28582,45 @@
       "clearButton": "Clear",
       "resultsStatus": "{{value0}} of {{value1}} accounts"
     },
+    "earlyUsage": "5-hour weekly usage threshold",
+    "reserve": {
+      "badge": "Reserve",
+      "set": "Keep in reserve",
+      "clear": "Use as a regular account",
+      "help": "Use the account menu to set a reserve. Orca switches to it only when all regular accounts reach their limits."
+    },
+    "subscription": {
+      "invalid": "Enter a valid date in YYYY-MM-DD format.",
+      "label": "Subscription end date",
+      "saved": "Manual end date · {{date}} UTC",
+      "set": "Set subscription end date",
+      "help": "Enter the last paid day in UTC. Orca uses it through that day and ignores past dates. Your provider does not verify this entry.",
+      "format": "YYYY-MM-DD",
+      "clear": "Clear date",
+      "cancel": "Cancel",
+      "save": "Save",
+      "order": "Soonest subscription end",
+      "search": "Subscription expiry expiration paid through",
+      "orderHelp": "Set the last paid day on each account below. New Claude and Codex launches and eligible limit switches prefer the earliest date through the end of that day in UTC."
+    },
     "automaticSwitch": {
+      "off": "Off",
+      "fiveHour": "Switch at 5-hour usage",
+      "fiveHourHelp": "For new Claude and Codex launches, switch early if another saved account has more room.",
+      "weekly": "Switch at weekly usage",
+      "externalUsage": "Highest external usage",
+      "externalUsageHelp": "Codex estimates weekly usage growth while this host is idle, in percentage points per hour over 7 days. Under 6 observed hours, it uses the median rate or zero if none qualify. Earlier weekly resets break ties.",
+      "externalSearch": "Codex idle weekly usage estimate",
+      "weeklyReset": "Soonest weekly reset",
+      "weeklyResetHelp": "New Claude and Codex launches prefer accounts with at least 5% left in both windows.",
+      "weeklyHelp": "Either threshold can trigger a switch. Both accounts need recent usage for both periods.",
+      "return": "Return to a higher-priority account",
+      "returnHelp": "After an automatic switch, use a recovered account for new work. Manual choices take priority. Excludes Antigravity.",
+      "strategy": "Switching order",
+      "rotation": "Rotate in order",
+      "rotationHelp": "Start after the current account and wrap around to the top.",
+      "fixed": "Fixed priority",
+      "fixedHelp": "Start at the top of the saved list each time.",
       "saveFailed": "Could not save automatic account switching",
       "title": "Switch accounts automatically"
     },

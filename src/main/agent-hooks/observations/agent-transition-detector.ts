@@ -12,10 +12,10 @@ import {
 } from '../../../shared/agent-status/lifecycle/agent-transitions'
 import type { TerminalSideEffectBatch } from '../../../shared/terminal/output/terminal-side-effect-facts'
 import {
-  getConnectionExecutionHostId,
-  LOCAL_EXECUTION_HOST_ID,
-  type ExecutionHostId
-} from '../../../shared/execution-host/execution-host'
+  agentPaneWorkspace,
+  sameAgentPaneWorkspace,
+  type AgentPaneWorkspace
+} from './agent-pane-workspace'
 import type { AgentHookServer } from '../server/agent-hook-server'
 
 export type AgentTransitionStore = Pick<
@@ -25,7 +25,7 @@ export type AgentTransitionStore = Pick<
   subscribeStatusFreshness?: AgentHookServer['subscribeStatusFreshness']
 }
 
-export type AgentPaneWorkspace = { worktreeId: string; sshHostId: ExecutionHostId | null }
+export { agentPaneWorkspace, sameAgentPaneWorkspace, type AgentPaneWorkspace }
 
 export type AgentPaneChange =
   /** Existing status seeds observation without reporting a new transition. */
@@ -59,21 +59,6 @@ export type AgentPaneChange =
 type TrackedPane = { workspace: AgentPaneWorkspace; phase: AgentPhase }
 type TitlePane = { ptyId: string; releaseExit: () => void }
 
-export function agentPaneWorkspace(
-  worktreeId: string,
-  connectionId: string | null | undefined
-): AgentPaneWorkspace {
-  const hostId = getConnectionExecutionHostId(connectionId)
-  return { worktreeId, sshHostId: hostId === LOCAL_EXECUTION_HOST_ID ? null : hostId }
-}
-
-export function sameAgentPaneWorkspace(
-  a: AgentPaneWorkspace | null | undefined,
-  b: AgentPaneWorkspace | null | undefined
-): boolean {
-  return !!a && !!b && a.worktreeId === b.worktreeId && a.sshHostId === b.sshHostId
-}
-
 /** Track one phase per pane, preferring hook rows over hookless-agent titles. */
 export class AgentTransitionDetector {
   private readonly panes = new Map<string, TrackedPane>()
@@ -82,6 +67,17 @@ export class AgentTransitionDetector {
   /** In subscription order; `true` for a host-lists-only listener. */
   private readonly listeners = new Map<(change: AgentPaneChange) => void, boolean>()
   private readonly freshnessListeners = new Set<(paneKey: string) => void>()
+  private activityRevision = 0
+
+  idleLocalRevision(): number | undefined {
+    for (const { workspace, phase } of this.panes.values()) {
+      if (!workspace.sshHostId && (phase === 'working' || phase === 'needs-you')) {
+        return
+      }
+    }
+    return this.store ? this.activityRevision : undefined
+  }
+
   private store: AgentTransitionStore | null = null
   isOwnerWorkPane?: (paneKey: string, worktreeId: string | null | undefined) => boolean
 
@@ -120,6 +116,7 @@ export class AgentTransitionDetector {
   }
 
   attach(store: AgentTransitionStore): () => void {
+    this.activityRevision++
     this.store = store
     for (const row of store.getStatusSnapshot()) {
       this.observe(row.paneKey, true)
@@ -316,6 +313,9 @@ export class AgentTransitionDetector {
   }
 
   private emit(change: AgentPaneChange): void {
+    if (!change.workspace?.sshHostId) {
+      this.activityRevision++
+    }
     // Evaluate ownership only on phase changes that can notify, never on renewals or row removal.
     const checkOwnership =
       (change.kind === 'moved' && change.to !== 'rest') ||

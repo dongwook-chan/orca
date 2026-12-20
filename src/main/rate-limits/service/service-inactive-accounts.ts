@@ -8,7 +8,12 @@ import {
 import { startInactiveAntigravityFetch } from './service-inactive-antigravity'
 import { runInactiveClaudeAccountsCoordinator } from './service-inactive-claude-fetch'
 import { delayUnlessAborted } from '../../../shared/concurrency/abort-aware-delay'
-import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
+import { isSameUsageSlot } from '../../../shared/agent-usage/rate-limits/account-usage-observations'
+import { withUsageReadingAccount } from '../providers/usage-reading-account'
+import type {
+  ProviderRateLimits,
+  RateLimitRuntimeTarget
+} from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 
 export abstract class RateLimitServiceInactiveAccounts extends RateLimitServicePolling {
   protected abstract claudeReadsByHome(): Map<string, Promise<ProviderRateLimits>>
@@ -107,6 +112,7 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
           this.pushToRenderer()
           continue
         }
+        const observe = this.codexExternalUsage?.begin(account.id)
         const home = await account.resolveHome()
         if (isCancelled()) {
           break
@@ -114,7 +120,11 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
         if (home.kind === 'skip' || !this.isCurrentInactiveCodexAccount(account.id)) {
           continue
         }
-        const read = this.readInactiveCodexAccount(account, home, isCancelled, signal)
+        const finish = observe && (await observe(home.managedHomePath, account.readingAccount))
+        if (isCancelled()) {
+          break
+        }
+        const read = this.readInactiveCodexAccount(account, home, isCancelled, signal, finish)
         // HTTP-only reads start no app-server, so they run beside the probes instead of delaying them.
         if (home.backendUsageOnly) {
           concurrentReads.push(read)
@@ -145,6 +155,22 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
     return startInactiveAntigravityFetch(this.inactiveAntigravityHost(), force)
   }
 
+  publishCodexWindowReading(
+    slot: RateLimitRuntimeTarget & { accountId: string },
+    reading: ProviderRateLimits
+  ): void {
+    const fresh = withUsageReadingAccount(reading, slot)
+    const active = this.state.codex
+    if (isSameUsageSlot(active?.usageMetadata?.readingAccount, slot)) {
+      this.codexFetchGeneration++
+      this.updateState({ ...this.state, codex: fresh })
+    } else if (this.isCurrentInactiveCodexAccount(slot.accountId)) {
+      this.inactiveCodexCache.set(slot.accountId, fresh)
+      this.recordUsageReading(fresh, slot.accountId)
+      this.pushToRenderer()
+    }
+  }
+
   private async fetchCodexForHome(
     account: InactiveCodexAccountInfo,
     home: Extract<InactiveCodexHome, { kind: 'ready' }>,
@@ -168,7 +194,8 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
     account: InactiveCodexAccountInfo,
     home: Extract<InactiveCodexHome, { kind: 'ready' }>,
     isCancelled: () => boolean,
-    signal: AbortSignal
+    signal: AbortSignal,
+    finish?: (reading: ProviderRateLimits) => Promise<void>
   ): Promise<void> {
     this.inactiveCodexFetching.add(account.id)
     this.pushToRenderer()
@@ -186,6 +213,9 @@ export abstract class RateLimitServiceInactiveAccounts extends RateLimitServiceP
       const applied = this.applyStalePolicy(fresh, cached)
       this.inactiveCodexCache.set(account.id, applied)
       this.recordUsageReading(applied, account.id)
+      if (finish) {
+        await finish(fresh)
+      }
     } catch {
       // Isolate per-account failures so sibling previews continue.
     } finally {

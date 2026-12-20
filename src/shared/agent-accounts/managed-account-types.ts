@@ -13,6 +13,7 @@ export type ManagedDataAccountSummary = {
 }
 
 export type ManagedDataAccountsState = {
+  automaticSelectionId?: string
   accounts: ManagedDataAccountSummary[]
   activeAccountId: string | null
 }

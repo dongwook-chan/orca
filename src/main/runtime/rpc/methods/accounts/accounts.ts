@@ -14,6 +14,8 @@ import {
   FinishClaudeSignInParams,
   AddClaudeFromConfigDirParams,
   AddCodexFromHomeParams,
+  OpenCodexWindowsParams,
+  CodexWindowStatusParams,
   ConsumeCodexResetCreditParams,
   type ExplicitUsageRefreshProvider,
   ListAccountsParams,
@@ -184,6 +186,18 @@ const ACCOUNT_METHOD_DEFINITIONS = [
     params: SelectCodexAccountForTargetParams,
     handler: async (params, { runtime }) =>
       runtime.selectCodexAccountForTarget(params.accountId, params.target)
+  }),
+  defineMethod({
+    name: 'accounts.openCodexWindows',
+    ...notShared('accounts-admin'),
+    params: OpenCodexWindowsParams,
+    handler: async (params, { runtime }) => runtime.codexWindows().start(params)
+  }),
+  defineMethod({
+    name: 'accounts.codexWindowStatus',
+    ...notShared('accounts-admin'),
+    params: CodexWindowStatusParams,
+    handler: async (params, { runtime }) => runtime.codexWindows().status(params.requestId)
   }),
   defineMethod({
     name: 'accounts.consumeCodexResetCredit',

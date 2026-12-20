@@ -1,9 +1,12 @@
+import type { SubscriptionDateSettings } from './subscription-dates'
+import { ReserveAccountsSchema, type ReserveAccounts, type QuotaStops } from './reserve-accounts'
 import * as z from 'zod'
 import type { GlobalSettings } from './global-settings-types'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { HOST_OWNED_INTEGRATIONS, type HostOwnedIntegration } from './host-owned-integrations'
 import { AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS } from '../agent-accounts/automatic-switch-providers'
 import {
+  readAutomaticAccountSwitchHandledCuts,
   finiteTimestamp,
   mergeAutomaticAccountSwitchHandledCuts
 } from './automatic-switch-walk-cuts'
@@ -12,6 +15,8 @@ import {
   ProviderAccountOrderSchema,
   ProviderAccountOrderUpdateSchema
 } from './provider-account-order-schema'
+import * as usage from './account-usage-thresholds'
+export * from './account-usage-thresholds'
 import { PausedAccountsSchema } from './paused-accounts'
 import { DEFAULT_NATIVE_CHAT_IDLE_STOP_MINUTES } from '../native-chat/settings/native-chat-idle-stop'
 import { NESTED_WORKER_MAX_DEPTH_DEFAULT } from '../orchestration/workers/nested-worker-depth'
@@ -27,15 +32,20 @@ export type SettingScope = 'host' | 'this-computer'
 export type AutomaticAccountSwitching = boolean
 export { AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS }
 export type AutomaticAccountSwitchProvider = (typeof AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS)[number]
-export type AccountCooldowns = Partial<
-  Record<AutomaticAccountSwitchProvider, Record<string, number>>
->
-export type AutomaticAccountSwitchHandledCuts = Partial<
-  Record<AutomaticAccountSwitchProvider, string[]>
->
-export type AutomaticAccountSwitchFloors = Partial<Record<AutomaticAccountSwitchProvider, number>>
-export type AutomaticAccountSwitchSettings = {
+type ByProvider<T> = Partial<Record<AutomaticAccountSwitchProvider, T>>
+export type AccountCooldowns = ByProvider<Record<string, number>>
+export type AutomaticAccountSwitchHandledCuts = ByProvider<string[]>
+export type AutomaticAccountSwitchFloors = ByProvider<number>
+export type AutomaticAccountSwitchSettings = SubscriptionDateSettings & {
+  reserveAccounts?: ReserveAccounts
+  confirmedAccountStops?: QuotaStops
+  automaticAccountFiveHourPercent?: number | null
+  automaticAccountWeeklyPercent?: number | null
+  proactiveSwitchFloors?: Partial<Record<'claude' | 'codex', number>>
+  automaticAccountReturn?: boolean
+  pendingAccountReturns?: ByProvider<usage.PendingAccountReturn>
   automaticAccountSwitching?: AutomaticAccountSwitching
+  automaticAccountSwitchStrategy?: usage.AutomaticAccountSwitchStrategy
   accountCooldowns?: AccountCooldowns
   // The cooldowns Orca guessed because the limit named no reset, each as the value it wrote.
   accountFallbackCooldowns?: AccountCooldowns
@@ -43,9 +53,7 @@ export type AutomaticAccountSwitchSettings = {
   // When a person last picked the host account or turned switching off; earlier quota stops never switch.
   automaticAccountSwitchFloors?: AutomaticAccountSwitchFloors
   // Read-only upgrade floor from pre-cooldown settings.json; never written.
-  automaticAccountSwitchHistory?: Partial<
-    Record<AutomaticAccountSwitchProvider, { through?: unknown }>
-  >
+  automaticAccountSwitchHistory?: ByProvider<{ through?: unknown }>
 }
 export { DEFAULT_ACCOUNT_COOLDOWN_MS, cutCooldownResetAt } from './account-fallback-cooldowns'
 
@@ -81,26 +89,6 @@ export function dismissAutomaticAccountSwitchCuts(
     }
   }
   return { automaticAccountSwitchFloors: floors }
-}
-export function readAutomaticAccountSwitchHandledCuts(
-  settings: Pick<AutomaticAccountSwitchSettings, 'automaticAccountSwitchHandledCuts'>,
-  provider: AutomaticAccountSwitchProvider
-): Set<string> {
-  const raw = settings.automaticAccountSwitchHandledCuts?.[provider]
-  return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
-}
-export function restoreAutomaticAccountSwitchProviderMap<T>(
-  current: Partial<Record<AutomaticAccountSwitchProvider, T>> | undefined,
-  provider: AutomaticAccountSwitchProvider,
-  previous: T | undefined
-): Partial<Record<AutomaticAccountSwitchProvider, T>> | undefined {
-  const next = { ...current }
-  if (previous === undefined) {
-    delete next[provider]
-  } else {
-    next[provider] = previous
-  }
-  return Object.keys(next).length > 0 ? next : undefined
 }
 export function nextAutomaticAccountSwitchState(
   settings: AutomaticAccountSwitchSettings,
@@ -145,6 +133,11 @@ const HostOwnedSettingsSchema = z.object({
   codexShareHistoryAcrossAccounts: z.boolean(),
   providerAccountOrder: ProviderAccountOrderSchema,
   automaticAccountSwitching: z.boolean(),
+  automaticAccountSwitchStrategy: usage.SwitchStrategySchema,
+  automaticAccountFiveHourPercent: usage.UsageThresholdSchema,
+  automaticAccountWeeklyPercent: usage.UsageThresholdSchema,
+  automaticAccountReturn: z.boolean(),
+  reserveAccounts: ReserveAccountsSchema,
   pausedAccounts: PausedAccountsSchema,
   deleteChatHistoryWithWorkspace: z.boolean(),
   deleteOrcaChatsWithWorkspace: z.boolean(),
@@ -193,6 +186,11 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
   codexShareHistoryAcrossAccounts: true,
   providerAccountOrder: {},
   automaticAccountSwitching: false,
+  automaticAccountSwitchStrategy: 'rotation',
+  automaticAccountFiveHourPercent: null,
+  automaticAccountWeeklyPercent: null,
+  automaticAccountReturn: false,
+  reserveAccounts: {},
   pausedAccounts: {},
   deleteChatHistoryWithWorkspace: false,
   deleteOrcaChatsWithWorkspace: false,
@@ -234,6 +232,8 @@ export type ReportedHostOwnedSettings = Omit<HostOwnedSettings, WithholdableHost
   Partial<Pick<HostOwnedSettings, WithholdableHostOwnedSettingKey>> & {
     // COMPAT: older desktop clients read/clear this key to opt out of automaticAccountSwitching on an upgraded host.
     experimentalAccountSwitching?: boolean
+    supportsWeeklyResetOrder?: true
+    supportsExternalUsageOrder?: true
     hostSettingWrites: HostWriteKey[]
   }
 
@@ -335,6 +335,8 @@ export function projectHostOwnedSettings(
       reported.map((key) => [key, resolveHostOwnedSetting(settings, key)])
     ) as Omit<HostOwnedSettings, WithholdableHostOwnedSettingKey>),
     experimentalAccountSwitching: automaticAccountSwitching,
+    supportsWeeklyResetOrder: true,
+    supportsExternalUsageOrder: true,
     hostSettingWrites: [
       ...reported,
       ...HOST_OWNED_INTEGRATIONS,

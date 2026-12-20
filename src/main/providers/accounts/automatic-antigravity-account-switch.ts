@@ -1,3 +1,7 @@
+import { agySwitchOrder } from './automatic-antigravity-order'
+import { reserveSelection } from './reserve-selection'
+import { isReserve } from '../../../shared/settings/reserve-accounts'
+import * as stopsApi from './automatic-antigravity-stops'
 import {
   automaticAccountSwitchAfter,
   cutCooldownResetAt,
@@ -11,7 +15,6 @@ import { antigravitySignInHoldsNativeLogin } from '../../antigravity/antigravity
 import { findAntigravitySessionTranscript } from '../../antigravity/antigravity-transcript-import'
 import { getAntigravityAccountService } from '../../antigravity/native-account-host'
 import { sameAccountHome } from '../../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-relaunch'
-import { STALE_THRESHOLD_MS } from '../../rate-limits/service/service-types'
 import { resolveAntigravityHostHome } from '../../rate-limits/providers/antigravity/antigravity-usage-host-program'
 import { antigravityHostAccountHome } from '../../antigravity/antigravity-host-acp'
 import type { applyAntigravityAccountSelection } from '../../runtime/rpc/methods/accounts/antigravity-account-select'
@@ -30,12 +33,7 @@ import { prepareAgyOnwardCut } from './automatic-switch-onward-cuts'
 import { recordAgySourceCooldowns } from './automatic-switch-source-recording'
 import * as quotaCuts from './automatic-antigravity-quota-cuts'
 import { openAgyAttempt, saveLateAgyCooldowns } from './automatic-antigravity-switch-deferral'
-import {
-  collectAgyGroupResets,
-  commitAgySwitchSelection,
-  agyStopped,
-  recordAgySwitchOnlyStops
-} from './automatic-antigravity-switch-commit'
+import * as selection from './automatic-antigravity-switch-commit'
 import {
   isProvenChargeCut,
   type AutomaticAccountSwitchResult,
@@ -70,7 +68,7 @@ export async function switchAntigravityAfterLimit(
     const now = deps.now()
     const eligibleCuts = quotaCuts
       .readAgySwitchCuts(input, settings, now)
-      .cuts.filter((e) => !e.trigger.cut.switchOnly || !agyStopped(service, e.cutId))
+      .cuts.filter((e) => !e.trigger.cut.switchOnly || !stopsApi.agyStopped(service, e.cutId))
     if (!eligibleCuts.length) {
       return undefined
     }
@@ -86,7 +84,6 @@ export async function switchAntigravityAfterLimit(
     }
     const signIn = antigravityChatSignIn.get().revision
     const envRev = hostShellEnvironmentRevision()
-    const hostTarget = { runtime: 'host' as const, wslDistro: null }
     const stillValid = () =>
       settings.automaticAccountSwitching === true &&
       sameSettings() &&
@@ -104,7 +101,8 @@ export async function switchAntigravityAfterLimit(
           await store.read(),
           parseCredential,
           readPausedAccountIds(settings, 'antigravity'),
-          now
+          now,
+          settings.automaticAccountSwitchStrategy
         )
       )
     )
@@ -124,12 +122,10 @@ export async function switchAntigravityAfterLimit(
       input.isCurrent,
       deps
     )
-    const pickCandidate = quotaCuts.createAgyCandidatePicker(
-      snapshot.backups,
-      settings.accountCooldowns?.antigravity,
-      hostTarget,
+    const { order, regularPicker, reservePicker } = agySwitchOrder(
+      settings,
+      snapshot,
       now,
-      STALE_THRESHOLD_MS,
       stillValid
     )
     const reasons: AutomaticAccountSwitchSkip[] = []
@@ -137,7 +133,7 @@ export async function switchAntigravityAfterLimit(
     const selected = snapshot.selectedAccountId
     const saveStops = async () => {
       if (stops.length && stillValid()) {
-        settings = await recordAgySwitchOnlyStops(stops, selected, deadlineAt, service, deps)
+        settings = await stopsApi.record(stops, selected, deadlineAt, service, deps)
       }
     }
     for (const entry of run.due) {
@@ -169,6 +165,22 @@ export async function switchAntigravityAfterLimit(
         continue
       }
       const visited = new Set([...readHandledSwitchRoot(handled, cutId).visited, source])
+      const allowed = reserveSelection(
+        'antigravity',
+        settings,
+        snapshot.accounts,
+        snapshot.selected,
+        trigger,
+        group === 'all' ? '' : group,
+        now,
+        (patch) => {
+          deps.saveState(patch)
+          settings = deps.settings()
+        },
+        (account, time) => stopsApi.agyStopEvidence(account, group, time)
+      )
+      const useReserves = allowed(now)
+      const pickCandidate = useReserves ? reservePicker : regularPicker
       const resolution = onwardState.exhausted
         ? { reason: 'no-other-account' as const }
         : snapshot.backups.length
@@ -181,11 +193,19 @@ export async function switchAntigravityAfterLimit(
         if (!onward && cut.switchOnly) {
           stops.push(cutId)
         }
-        await onwardState.pushReason(resolution.reason)
+        const held =
+          !useReserves &&
+          snapshot.backups.some(({ account }) => isReserve(settings, 'antigravity', account))
+        await onwardState.pushReason(held ? 'reserve-held' : resolution.reason)
         continue
       }
       const { candidate } = resolution
-      const current = () => stillValid() && input.isCurrent(trigger)
+      const current = () =>
+        stillValid() &&
+        input.isCurrent(trigger) &&
+        (useReserves
+          ? allowed(deps.now())
+          : deps.now() < (order?.validUntil(candidate.accountId) ?? Infinity))
       if (handle && (onward ? onwardState.cause !== 'quota' : cut.switchOnly)) {
         const transcript = await bound(
           findAntigravitySessionTranscript({
@@ -220,7 +240,7 @@ export async function switchAntigravityAfterLimit(
         : cut.switchOnly
           ? 0
           : cutCooldownResetAt(cut, now)
-      const resets = collectAgyGroupResets(
+      const resets = selection.collectAgyGroupResets(
         eligibleCuts,
         source,
         group,
@@ -238,13 +258,16 @@ export async function switchAntigravityAfterLimit(
         }
       )
       const scanned = new Set<quotaCuts.QueuedCuts>()
-      const outcome = await commitAgySwitchSelection({
+      const outcome = await selection.commitAgySwitchSelection({
         scanned,
         trigger,
         cutId,
         source,
         group,
         candidate,
+        subscriptionOrder: order ? { saved: snapshot.accountOrder } : undefined,
+        reserveRoster:
+          order || settings.reserveAccounts?.antigravity?.length ? snapshot.accounts : undefined,
         chosen: snapshot.backups.find((b) => b.account.id === candidate.accountId),
         ...resets,
         eligibleCuts,

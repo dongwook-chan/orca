@@ -242,7 +242,8 @@ export type RuntimeClientSettingsUpdate = Pick<
   workspaceCleanupPolicy?: WorkspaceCleanupRulesInput
   hostNotifications?: Partial<HostNotificationSettings>
   chatNaming?: HostChatNamingUpdate
-} & Partial<HostOwnedSettings>
+} & Partial<HostOwnedSettings> &
+  Pick<GlobalSettings, 'subscriptionDateEdit'>
 
 export function projectHostNotificationSettings(
   settings: NotificationSettings = getDefaultNotificationSettings()

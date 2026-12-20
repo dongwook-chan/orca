@@ -76,3 +76,15 @@ function commitSettledWork(commit: JournalWriterCommit | undefined): boolean {
     )
   })
 }
+
+export function hasOpenChildWork(
+  sessions: StructuredAgentSessionConversations,
+  client: StructuredAgentSessionClientDelivery
+): boolean {
+  for (const id of sessions.keys()) {
+    if (client.childWorkOpen(id) || client.childWorkIncomplete(id)) {
+      return true
+    }
+  }
+  return false
+}

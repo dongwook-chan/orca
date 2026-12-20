@@ -41,6 +41,7 @@ import { getBlockedUsageWindows } from '../../../../../shared/agent-usage/rate-l
 
 function ProviderRateLimitWindowSection({
   window,
+  idle,
   label,
   textClass,
   mutedClass,
@@ -49,6 +50,7 @@ function ProviderRateLimitWindowSection({
   now,
   blockedReason
 }: {
+  idle: boolean
   window: RateLimitWindow | null
   label: string
   textClass: string
@@ -64,7 +66,9 @@ function ProviderRateLimitWindowSection({
   if (!window) {
     return null
   }
-  const caption = formatResetsInCaption(window.resetsAt, now, intlLocale, t)
+  const caption = idle
+    ? t('accounts.window.idle', 'Not started yet')
+    : formatResetsInCaption(window.resetsAt, now, intlLocale, t)
 
   return (
     <div
@@ -124,7 +128,9 @@ export function ProviderPanel({
   const signInRequired = p?.status === 'error' && isCodexUsageSignInRequired(p)
   const windowSections = p && !signInRequired ? getWindowSections(p, t) : []
   const blocked = p ? getBlockedUsageWindows(p) : null
-  const now = useResetCountdownClock(windowSections.map((section) => section.window?.resetsAt))
+  const now = useResetCountdownClock(
+    windowSections.map((section) => (section.idle ? null : section.window?.resetsAt))
+  )
   const textClass = inverted ? 'text-background' : 'text-foreground'
   const mutedClass = inverted ? 'text-background/60' : 'text-muted-foreground'
   const faintClass = inverted ? 'text-background/50' : 'text-muted-foreground/80'
@@ -244,6 +250,7 @@ export function ProviderPanel({
         <ProviderRateLimitWindowSection
           key={s.label}
           window={s.window}
+          idle={s.idle === true}
           label={s.label}
           textClass={textClass}
           mutedClass={mutedClass}

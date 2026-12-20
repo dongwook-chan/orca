@@ -228,7 +228,7 @@ export abstract class RateLimitServiceTargetUsageRead extends RateLimitServiceAc
     // The deadline must cover the WSL probes, not just the fetch: raceDeadline rejects a hung one.
     let home: Awaited<ReturnType<typeof this.resolveCodexHome>> | undefined
     try {
-      home = await raceDeadline(this.resolveCodexHome(target), combinedSignal)
+      home = await raceDeadline(this.resolveCodexHome(target, true), combinedSignal)
     } catch (error) {
       if (providerSignal.aborted) {
         return { reading: null }

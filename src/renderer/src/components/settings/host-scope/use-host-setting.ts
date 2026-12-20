@@ -41,7 +41,7 @@ export type HostSettingsReply = Partial<GlobalSettings> & {
 export function useServerSettingValue<T>(args: {
   environmentId: string | null
   connectionEpoch?: string
-  read: (settings: HostSettingsReply) => T | undefined
+  read: (settings: HostSettingsReply, reply: HostSettings) => T | undefined
   updateFailedMessage: string
 }): {
   setting: HostSetting<T>
@@ -82,8 +82,8 @@ export function useServerSettingValue<T>(args: {
   // Only the explicit retry forces afterPending so later host switches still share one settings.get.
   const owedRetry = useRef<string | null>(null)
   const settle = useCallback(
-    (owner: string, settings: HostSettingsReply): void => {
-      const value = read(settings)
+    (owner: string, reply: HostSettings): void => {
+      const value = read(reply.settings, reply)
       setRemote({
         ownerKey: owner,
         confirmed: value === undefined ? { state: 'unsupported' } : { state: 'ready', value }
@@ -134,7 +134,7 @@ export function useServerSettingValue<T>(args: {
     void read.result.then(
       (result) => {
         if (current && loaded === generation.current) {
-          settle(ownerKey, result.settings)
+          settle(ownerKey, result)
         }
       },
       (error: unknown) => {
@@ -189,7 +189,7 @@ export function useServerSettingValue<T>(args: {
           }
         )
         if (written === generation.current) {
-          settle(ownerKey, result.settings)
+          settle(ownerKey, result)
         }
       } catch (error) {
         // Text rows write per keystroke; one toast per host.

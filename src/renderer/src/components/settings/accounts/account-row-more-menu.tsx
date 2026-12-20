@@ -1,5 +1,18 @@
+import type { ReserveAction } from './accounts-pane-types'
 import { useRef, useState } from 'react'
-import { Link, LogIn, MoreHorizontal, RotateCw, Pause, Pencil, Play, Trash2 } from 'lucide-react'
+import {
+  Clock,
+  Link,
+  LogIn,
+  MoreHorizontal,
+  Shield,
+  ShieldOff,
+  RotateCw,
+  Pause,
+  Pencil,
+  Play,
+  Trash2
+} from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { Button } from '../../ui/button'
@@ -15,15 +28,18 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 
 export function AccountRowMoreMenu({
   accountLabel,
+  openWindow,
   reapply,
   rename,
   signInAgain,
   copySignInLink,
+  reserve,
   pause,
   remove,
   t = translate
 }: {
   accountLabel: string
+  openWindow?: { disabled: boolean; onSelect: () => void }
   reapply?: { disabled: boolean; onSelect: () => void }
   rename?: {
     disabled: boolean
@@ -40,6 +56,7 @@ export function AccountRowMoreMenu({
     disabled: boolean
     onCopyLink: () => void
   }
+  reserve?: ReserveAction
   pause?: {
     paused: boolean
     disabled: boolean
@@ -53,18 +70,29 @@ export function AccountRowMoreMenu({
   t?: Translate
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
-  // Prevent Radix from restoring focus to the trigger after Rename focuses the inline field.
-  const openingRenameRef = useRef(false)
+  // Prevent Radix from restoring focus to the trigger when an action moves focus.
+  const movingFocusRef = useRef(false)
 
-  if (!reapply && !rename && !signInAgain && !copySignInLink && !pause && !remove) {
+  if (
+    !openWindow &&
+    !reapply &&
+    !rename &&
+    !signInAgain &&
+    !copySignInLink &&
+    !pause &&
+    !reserve &&
+    !remove
+  ) {
     return null
   }
 
   const allDisabled =
+    (!openWindow || openWindow.disabled) &&
     (!reapply || reapply.disabled) &&
     (!rename || rename.disabled || rename.pending) &&
     (!signInAgain || signInAgain.disabled || signInAgain.pending) &&
     (!copySignInLink || copySignInLink.disabled) &&
+    (!reserve || reserve.disabled) &&
     (!pause || pause.disabled) &&
     (!remove || remove.disabled)
 
@@ -74,7 +102,7 @@ export function AccountRowMoreMenu({
       open={open}
       onOpenChange={(nextOpen) => {
         if (nextOpen) {
-          openingRenameRef.current = false
+          movingFocusRef.current = false
         }
         setOpen(nextOpen)
       }}
@@ -106,13 +134,25 @@ export function AccountRowMoreMenu({
         align="end"
         onClick={(event) => event.stopPropagation()}
         onCloseAutoFocus={(event) => {
-          if (!openingRenameRef.current) {
+          if (!movingFocusRef.current) {
             return
           }
-          openingRenameRef.current = false
+          movingFocusRef.current = false
           event.preventDefault()
         }}
       >
+        {openWindow && (
+          <DropdownMenuItem
+            disabled={openWindow.disabled}
+            onSelect={() => {
+              movingFocusRef.current = true
+              openWindow.onSelect()
+            }}
+          >
+            <Clock />
+            {t('accounts.window.single', 'Open 5-hour window')}
+          </DropdownMenuItem>
+        )}
         {reapply && (
           <DropdownMenuItem disabled={reapply.disabled} onSelect={reapply.onSelect}>
             <RotateCw />
@@ -123,7 +163,7 @@ export function AccountRowMoreMenu({
           <DropdownMenuItem
             disabled={rename.disabled || rename.pending}
             onSelect={() => {
-              openingRenameRef.current = true
+              movingFocusRef.current = true
               rename.onRename()
             }}
           >
@@ -150,6 +190,14 @@ export function AccountRowMoreMenu({
             {t('accounts.claude.copySignInLink', 'Copy sign-in link instead')}
           </DropdownMenuItem>
         ) : null}
+        {reserve && (
+          <DropdownMenuItem disabled={reserve.disabled} onSelect={reserve.onToggle}>
+            {reserve.reserved ? <ShieldOff /> : <Shield />}
+            {reserve.reserved
+              ? t('accounts.reserve.clear', 'Use as a regular account')
+              : t('accounts.reserve.set', 'Keep in reserve')}
+          </DropdownMenuItem>
+        )}
         {pause ? (
           <DropdownMenuItem disabled={pause.disabled} onSelect={pause.onToggle}>
             {pause.paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
@@ -158,7 +206,8 @@ export function AccountRowMoreMenu({
               : t('accounts.pause.pause', 'Pause account from auto switching')}
           </DropdownMenuItem>
         ) : null}
-        {(reapply || rename || signInAgain || copySignInLink || pause) && remove ? (
+        {(openWindow || reapply || rename || signInAgain || copySignInLink || reserve || pause) &&
+        remove ? (
           <DropdownMenuSeparator />
         ) : null}
         {remove ? (

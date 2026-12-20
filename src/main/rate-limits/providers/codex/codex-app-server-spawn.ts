@@ -14,7 +14,7 @@ import {
 import {
   getHiddenProbeWslCwdSetupCommands,
   recoverHiddenProbeCwdBounded,
-  resolveHiddenProbeCwd
+  resolveHiddenProbeCwdAsync
 } from '../../../lib/hidden-probe-cwd'
 import { getMainHttpClient } from '../../../network/http-client'
 import {
@@ -27,7 +27,7 @@ import { resolveCodexCommandAsync } from '../../../codex-cli/command'
 import { withCliRuntimeOnPath } from '../../../../shared/shell/command-resolution/node-cli-command-resolution'
 import { terminateCodexProbeChild } from '../../../codex-cli/codex-probe-termination'
 import { spawnProcessOnWorkerThread } from '../../../worker-thread-child-process/worker-thread-child-process'
-import { resolveWslInteropSpawnCwd } from '../../../wsl/execution/wsl-interop-spawn-directory'
+import { resolveWslInteropSpawnCwdAsync } from '../../../wsl/execution/wsl-interop-spawn-directory'
 import { isManagedHostCodexHome } from './codex-rpc-proxy-env'
 import type { CodexRpcRateLimitChild } from './codex-rpc-rate-limit-probe'
 import { isCodexAuthFreshForAppServer, type CodexBackendRequest } from './codex-backend-auth'
@@ -81,7 +81,8 @@ export async function fetchBackendUsage(
 
 export function buildWslCodexCommand(
   codexHomePath: string,
-  args: string[]
+  args: string[],
+  isolated = false
 ): { command: string; args: string[] } | null {
   const wslInfo = parseWslUncPath(codexHomePath)
   if (process.platform !== 'win32' || !wslInfo) {
@@ -89,6 +90,12 @@ export function buildWslCodexCommand(
   }
   const setupCommands = [
     ...getHiddenProbeWslCwdSetupCommands(),
+    ...(isolated
+      ? [
+          'unset OPENAI_API_KEY OPENAI_BASE_URL CODEX_API_KEY CODEX_BASE_URL CHATGPT_BASE_URL CODEX_THREAD_ID',
+          `cd ${quotePosixShell(wslInfo.linuxPath)}`
+        ]
+      : []),
     `export CODEX_HOME=${quotePosixShell(wslInfo.linuxPath)}`
   ].join(' && ')
   const execSuffix = `${args.map(quotePosixShell).join(' ')} <&3 >&4 3<&- 4>&-`
@@ -123,6 +130,7 @@ export async function runCodexAppServerProbe<T>(
     codexHomePath?: string | null
     networkProxySettings?: NetworkProxySettings
     envOverride?: NodeJS.ProcessEnv
+    forceFileStore?: boolean
     signal?: AbortSignal
     rpcTimeoutMs: number
   },
@@ -137,9 +145,10 @@ export async function runCodexAppServerProbe<T>(
 ): Promise<T> {
   const codexHomePath = options.codexHomePath
   // Managed/mirror homes own auth.json; force file store so macOS system Keychain never shadows them (#59150).
-  const codexArgs = isManagedHostCodexHome(codexHomePath)
-    ? ['-c', 'cli_auth_credentials_store=file', ...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS]
-    : [...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS]
+  const codexArgs =
+    options.forceFileStore || isManagedHostCodexHome(codexHomePath)
+      ? ['-c', 'cli_auth_credentials_store=file', ...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS]
+      : [...CODEX_SHORT_LIVED_PROBE_APP_SERVER_ARGS]
   const wslCodex = codexHomePath ? buildWslCodexCommand(codexHomePath, codexArgs) : null
   const codexCommand = wslCodex ? 'codex' : await resolveCodexCommandAsync()
   const env = withCliRuntimeOnPath(
@@ -173,7 +182,7 @@ export async function runCodexAppServerProbe<T>(
       return { ok: false as const, error, spawnError }
     }
   }
-  const cwd = wslCodex ? resolveWslInteropSpawnCwd() : resolveHiddenProbeCwd()
+  const cwd = await (wslCodex ? resolveWslInteropSpawnCwdAsync() : resolveHiddenProbeCwdAsync())
   const first = await runOnce(cwd)
   const recoveredCwd =
     !wslCodex && !options.signal?.aborted && first.spawnError

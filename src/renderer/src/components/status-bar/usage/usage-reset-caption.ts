@@ -62,7 +62,7 @@ export function soonestResetLabel(
   blocked?: ReadonlyMap<RateLimitWindow, RateLimitWindow> | null
 ): string | null {
   const resets = sections
-    .filter((section) => !blocked?.has(section.window))
+    .filter((section) => !section.idle && !blocked?.has(section.window))
     .map((section) => validResetAt(section.window.resetsAt))
     .filter((resetAt): resetAt is number => resetAt !== null)
   if (resets.length === 0) {

@@ -32,7 +32,8 @@ export function renderCodexAccountRow(
   model: AccountsPaneSectionModel,
   t: Translate = translate,
   intlLocale?: string,
-  orderHandle?: React.ReactNode
+  orderHandle?: React.ReactNode,
+  openWindow?: { disabled: boolean; onSelect: () => void }
 ): React.JSX.Element {
   const {
     accountRuntime,
@@ -117,6 +118,10 @@ export function renderCodexAccountRow(
   const isReauthing = codexAction === `reauth:${account.id}`
   const isRemoving = codexAction === `remove:${account.id}`
   const isBusy = codexAction !== 'idle' || accountRuntimeUnavailable
+  const reserve =
+    accountRuntimeView.runtime === 'host'
+      ? model.reserveControl?.('codex', account, isBusy)
+      : undefined
   const clearRenameTarget = (): void =>
     setRenameTarget((current) =>
       current?.provider === 'codex' && current.id === account.id ? null : current
@@ -208,6 +213,8 @@ export function renderCodexAccountRow(
         ) : undefined
       }
       active={isActive}
+      subscription={reserve?.subscription}
+      reserved={reserve?.reserved}
       paused={isPaused}
       editing={isEditing}
       renaming={isRenaming}
@@ -265,6 +272,7 @@ export function renderCodexAccountRow(
             </Button>
           ) : null}
           <AccountRowMoreMenu
+            openWindow={openWindow}
             reapply={
               isActive && selectAccount
                 ? { disabled: isBusy || isEditing, onSelect: selectAccount }
@@ -291,6 +299,7 @@ export function renderCodexAccountRow(
                     onSignInAgain: () => void reauthenticate()
                   }
             }
+            reserve={reserve}
             pause={
               pauseControl
                 ? {

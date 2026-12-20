@@ -1,40 +1,38 @@
+import { readSetting } from './host-automatic-switch-setting'
+import { isReserve, type ReserveAccounts } from '../../../../../../shared/settings/reserve-accounts'
+import { SwitchingOrder } from './SwitchingOrder'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { toast } from 'sonner'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
 import { useTranslate } from '@/i18n/use-translate'
 import { onAutomaticAccountSwitchChanged } from '@/runtime/rpc/subscriptions/runtime-client-events'
 import { errorMessage } from '../../../../../../shared/errors/error-message'
 import { toRuntimeExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import {
-  hostAcceptsSettingWrite,
-  readHostOwnedSetting,
+  resolveHostOwnedSetting,
+  type AutomaticAccountSwitchStrategy,
   type AutomaticAccountSwitchProvider
 } from '../../../../../../shared/settings/host-owned-settings'
 import type { PausedAccounts } from '../../../../../../shared/settings/paused-accounts'
-import { useServerSettingValue, type HostSettingsReply } from '../../host-scope/use-host-setting'
-import { SettingsSwitchRow } from '../../form-controls/SettingsFormControls'
+import { useServerSettingValue } from '../../host-scope/use-host-setting'
+import { SettingsRow, SettingsSwitchRow } from '../../form-controls/SettingsFormControls'
 import { SettingsTitleWithBadge } from '../../form-controls/SettingsTitleWithBadge'
 import { SearchableSetting } from '../../section-layout/SearchableSetting'
-import type { AccountsPanePaused, AccountsPaneSectionModel } from '../accounts-pane-types'
+import type {
+  AccountsPanePaused,
+  AccountsPaneSectionModel,
+  ReserveControl
+} from '../accounts-pane-types'
 
 const EMPTY_PAUSED_ACCOUNTS: PausedAccounts = {}
 
-type HostAutomaticSwitchState = {
-  enabled: boolean
-  pausedAccounts?: PausedAccounts
-}
-
-const readSetting = (settings: HostSettingsReply): HostAutomaticSwitchState | undefined => {
-  const enabled = readHostOwnedSetting(settings, 'automaticAccountSwitching')
-  if (enabled === undefined) {
-    return undefined
-  }
-  return {
-    enabled,
-    pausedAccounts: hostAcceptsSettingWrite(settings, 'pausedAccounts')
-      ? readHostOwnedSetting(settings, 'pausedAccounts')
-      : undefined
-  }
-}
+type ThresholdKey = 'automaticAccountFiveHourPercent' | 'automaticAccountWeeklyPercent'
 
 export function useAutomaticAccountSwitching({
   available,
@@ -62,19 +60,76 @@ export function useAutomaticAccountSwitching({
     [owner, retry]
   )
   const [localPendingPaused, setLocalPendingPaused] = useState<PausedAccounts | null>(null)
+  const [savingReserve, startReserve] = useTransition()
   const localGenerationRef = useRef(0)
 
   if (!available || (owner && setting.state !== 'ready')) {
     return null
   }
-  const enabled = owner
-    ? setting.state === 'ready' && setting.value.enabled
-    : settings.automaticAccountSwitching === true
-  const pausedValue = owner
-    ? setting.state === 'ready'
-      ? setting.value.pausedAccounts
-      : undefined
+  const remote = owner && setting.state === 'ready' ? setting.value : undefined
+  const externalUsageAvailable = remote?.externalUsageAvailable ?? !owner
+  const weeklyResetAvailable = remote?.weeklyResetAvailable ?? !owner
+  const enabled = remote?.enabled ?? settings.automaticAccountSwitching === true
+  const fiveHour = remote
+    ? remote.fiveHour
+    : resolveHostOwnedSetting(settings, 'automaticAccountFiveHourPercent')
+  const weekly = remote
+    ? remote.weekly
+    : resolveHostOwnedSetting(settings, 'automaticAccountWeeklyPercent')
+  const returnOnRecovery = remote
+    ? remote.returnOnRecovery
+    : resolveHostOwnedSetting(settings, 'automaticAccountReturn')
+  const strategy = remote
+    ? remote.strategy
+    : resolveHostOwnedSetting(settings, 'automaticAccountSwitchStrategy')
+  const pausedValue = remote
+    ? remote.pausedAccounts
     : (localPendingPaused ?? settings.pausedAccounts ?? EMPTY_PAUSED_ACCOUNTS)
+
+  const reserveAccounts = remote
+    ? remote.reserveAccounts
+    : resolveHostOwnedSetting(settings, 'reserveAccounts')
+  const dates = remote ? remote.dates : (settings.accountSubscriptionDates ?? {})
+  const reserveControl: ReserveControl | undefined =
+    enabled && reserveAccounts
+      ? (provider, { id, createdAt }, busy) => {
+          const reserved = isReserve({ reserveAccounts }, provider, { id, createdAt })
+          return {
+            subscription:
+              strategy === 'subscription-expiry' && dates
+                ? {
+                    date: dates[provider]?.find(
+                      (entry) => entry.id === id && entry.createdAt === createdAt
+                    )?.date,
+                    disabled: busy,
+                    save: async (date: string | null) => {
+                      const patch = { subscriptionDateEdit: { provider, id, createdAt, date } }
+                      if (owner) {
+                        let ok = true
+                        await update(patch, undefined, () => {
+                          ok = false
+                        })
+                        return ok
+                      }
+                      try {
+                        await updateSettingsOrThrow(patch)
+                        return true
+                      } catch {
+                        toast.error(updateFailedMessage)
+                        return false
+                      }
+                    }
+                  }
+                : undefined,
+            reserved,
+            disabled: busy || savingReserve,
+            onToggle: () =>
+              startReserve(() =>
+                save({ reserveAccounts: { [provider]: [{ id, createdAt, reserve: !reserved }] } })
+              )
+          }
+        }
+      : undefined
 
   const pausedAccounts: AccountsPanePaused | undefined =
     enabled && pausedValue !== undefined
@@ -88,7 +143,18 @@ export function useAutomaticAccountSwitching({
             const nextMap: PausedAccounts = { ...pausedValue, [provider]: nextIds }
             const patch = { pausedAccounts: { [provider]: nextIds } }
             if (owner) {
-              void update(patch, { enabled, pausedAccounts: nextMap })
+              void update(patch, {
+                enabled,
+                dates,
+                externalUsageAvailable,
+                weeklyResetAvailable,
+                strategy,
+                returnOnRecovery,
+                fiveHour,
+                weekly,
+                reserveAccounts,
+                pausedAccounts: nextMap
+              })
               return
             }
             const generation = ++localGenerationRef.current
@@ -106,33 +172,118 @@ export function useAutomaticAccountSwitching({
         }
       : undefined
 
+  const save = async (
+    patch:
+      | Partial<Record<ThresholdKey, number | null>>
+      | { reserveAccounts: ReserveAccounts }
+      | { automaticAccountReturn: boolean }
+      | { automaticAccountSwitching: boolean }
+      | { automaticAccountSwitchStrategy: AutomaticAccountSwitchStrategy }
+  ) => {
+    try {
+      await (owner ? update(patch) : updateSettingsOrThrow(patch))
+    } catch {
+      toast.error(updateFailedMessage)
+    }
+  }
   return {
     enabled,
+    externalUsageAvailable,
+    weeklyResetAvailable,
+    subscriptionAvailable: dates !== undefined,
+    strategy,
+    returnOnRecovery,
+    fiveHour,
+    weekly,
+    saveThreshold: (key: ThresholdKey, percent: number | null) => save({ [key]: percent }),
+    saveReturn: (on: boolean) => save({ automaticAccountReturn: on }),
     pausedAccounts,
-    save: async (on: boolean) => {
-      const patch = { automaticAccountSwitching: on }
-      try {
-        await (owner ? update(patch) : updateSettingsOrThrow(patch))
-      } catch {
-        toast.error(updateFailedMessage)
-      }
-    }
+    reserveControl,
+    save: (on: boolean) => save({ automaticAccountSwitching: on }),
+    saveStrategy: (next: AutomaticAccountSwitchStrategy) =>
+      save({ automaticAccountSwitchStrategy: next })
   }
 }
 
 export function AutomaticAccountSwitchingSetting({
   label,
-  switching: { enabled, save: saveSetting }
+  switching: {
+    enabled,
+    externalUsageAvailable,
+    weeklyResetAvailable,
+    subscriptionAvailable,
+    strategy,
+    fiveHour,
+    weekly,
+    saveThreshold,
+    returnOnRecovery,
+    saveReturn,
+    reserveControl,
+    save: saveSetting,
+    saveStrategy
+  }
 }: {
   label: string
-  switching: Pick<NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>, 'enabled' | 'save'>
+  switching: Pick<
+    NonNullable<ReturnType<typeof useAutomaticAccountSwitching>>,
+    | 'reserveControl'
+    | 'subscriptionAvailable'
+    | 'externalUsageAvailable'
+    | 'weeklyResetAvailable'
+    | 'enabled'
+    | 'save'
+    | 'strategy'
+    | 'saveStrategy'
+    | 'returnOnRecovery'
+    | 'saveReturn'
+    | 'fiveHour'
+    | 'weekly'
+    | 'saveThreshold'
+  >
 }): React.JSX.Element {
   const t = useTranslate()
   const [saving, startTransition] = useTransition()
+  const threshold = (
+    key: ThresholdKey,
+    value: number | null | undefined,
+    title: string,
+    description: string
+  ) =>
+    enabled &&
+    value !== undefined && (
+      <SearchableSetting title={title} forceVisible>
+        <SettingsRow
+          label={title}
+          description={description}
+          control={
+            <Select
+              value={value === null ? 'off' : String(value)}
+              disabled={saving}
+              onValueChange={(next) =>
+                startTransition(() => saveThreshold(key, next === 'off' ? null : Number(next)))
+              }
+            >
+              <SelectTrigger size="sm" aria-label={title}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">{t('accounts.automaticSwitch.off', 'Off')}</SelectItem>
+                {Array.from({ length: 99 }, (_, index) => 99 - index).map((percent) => (
+                  <SelectItem key={percent} value={String(percent)}>
+                    {percent}%
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
+      </SearchableSetting>
+    )
+  const returnLabel = t('accounts.automaticSwitch.return', 'Return to a higher-priority account')
   const badge = t('auto.hooks.useSettingsNavigationMetadata.40d80bad8a', 'Beta')
   return (
-    <div id="accounts-automatic-switch" className="scroll-mt-6">
-      <SearchableSetting title={label} forceVisible>
+    <>
+      <SearchableSetting id="accounts-automatic-switch" title={label} forceVisible>
         <SettingsSwitchRow
           label={
             <SettingsTitleWithBadge
@@ -149,10 +300,15 @@ export function AutomaticAccountSwitchingSetting({
           }
           description={
             enabled
-              ? t(
-                  'accounts.directory.order',
-                  'Drag to set priority. You can still switch to paused accounts manually.'
-                )
+              ? reserveControl
+                ? t(
+                    'accounts.reserve.help',
+                    'Use the account menu to set a reserve. Orca switches to it only when all regular accounts reach their limits.'
+                  )
+                : t(
+                    'accounts.directory.order',
+                    'Drag accounts to change their order. You can still switch to paused accounts manually.'
+                  )
               : t(
                   'accounts.directory.auto',
                   'Try the next eligible account when a usage limit is reached.'
@@ -164,6 +320,49 @@ export function AutomaticAccountSwitchingSetting({
           onChange={() => startTransition(() => saveSetting(!enabled))}
         />
       </SearchableSetting>
-    </div>
+      {enabled && strategy && (
+        <SwitchingOrder
+          strategy={strategy}
+          subscriptionAvailable={subscriptionAvailable}
+          weeklyResetAvailable={weeklyResetAvailable}
+          externalUsageAvailable={externalUsageAvailable}
+          saving={saving}
+          onChange={(value) => startTransition(() => saveStrategy(value))}
+        />
+      )}
+      {threshold(
+        'automaticAccountFiveHourPercent',
+        fiveHour,
+        t('accounts.automaticSwitch.fiveHour', 'Switch at 5-hour usage'),
+        t(
+          'accounts.automaticSwitch.fiveHourHelp',
+          'For new Claude and Codex launches, switch early if another saved account has more room.'
+        )
+      )}
+      {threshold(
+        'automaticAccountWeeklyPercent',
+        weekly,
+        t('accounts.automaticSwitch.weekly', 'Switch at weekly usage'),
+        t(
+          'accounts.automaticSwitch.weeklyHelp',
+          'Either threshold can trigger a switch. Both accounts need recent usage for both periods.'
+        )
+      )}
+      {enabled && strategy === 'fixed' && returnOnRecovery !== undefined && (
+        <SearchableSetting title={returnLabel} forceVisible>
+          <SettingsSwitchRow
+            label={returnLabel}
+            ariaLabel={returnLabel}
+            description={t(
+              'accounts.automaticSwitch.returnHelp',
+              'After an automatic switch, use a recovered account for new work. Manual choices take priority. Excludes Antigravity.'
+            )}
+            checked={returnOnRecovery}
+            disabled={saving}
+            onChange={() => startTransition(() => saveReturn(!returnOnRecovery))}
+          />
+        </SearchableSetting>
+      )}
+    </>
   )
 }

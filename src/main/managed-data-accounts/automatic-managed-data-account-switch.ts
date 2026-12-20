@@ -1,14 +1,22 @@
-import type {
-  ManagedDataAccountProvider,
-  ManagedDataAccountSummary
-} from '../../shared/agent-accounts/managed-account-types'
+import { regularFirst } from '../../shared/settings/reserve-accounts'
+import { profileSwitchCandidates } from './profile-switch-candidates'
+import { randomUUID } from 'node:crypto'
+import {
+  accountReturnAfterMove,
+  accountReturnEnabled
+} from '../providers/accounts/account-return-state'
+import {
+  hopProfileAfterSignOut,
+  returnProfileForLaunch,
+  profileReturnSource
+} from './profile-account-return'
+import type { ManagedDataAccountProvider } from '../../shared/agent-accounts/managed-account-types'
 import {
   automaticAccountSwitchAfter,
   cutCooldownResetAt,
   nextAutomaticAccountSwitchState,
   readAutomaticAccountSwitchHandledCuts
 } from '../../shared/settings/host-owned-settings'
-import { readPausedAccountIds } from '../../shared/settings/paused-accounts'
 import { automaticSwitchCutIdentity } from '../providers/accounts/automatic-account-switch'
 import type {
   AutomaticAccountSwitchCut,
@@ -70,6 +78,11 @@ export function createManagedDataSwitchAdapter(
     after: () => automaticAccountSwitchAfter(deps.settings(), provider),
     idle: () => true,
     stateKey: (now) => deps.stateKey(now, `:${profileRevision()}`),
+    returnForNewLaunch: async (model) => {
+      if (!moving && (await returnProfileForLaunch(provider, deps, model))) {
+        onward = undefined
+      }
+    },
     switch: async ({ cuts, isCurrent, commitAtCut }) => {
       profileRevision()
       let settings = deps.settings()
@@ -146,48 +159,24 @@ export function createManagedDataSwitchAdapter(
       for (const [profile, until] of Object.entries(limits)) {
         cooldowns[profile] = Math.max(cooldowns[profile] ?? 0, until)
       }
-      const paused = readPausedAccountIds(settings, provider)
-      const seen = { coolingDown: false, paused: false, notSignedIn: false }
-      // Every saved profile is a destination unless paused, known signed out or cooling down.
-      const firstUsable = (accounts: readonly ManagedDataAccountSummary[]) =>
-        accounts.find((account) => {
-          const verdict = paused.has(account.id)
-            ? 'paused'
-            : account.signedOutAt !== undefined
-              ? 'notSignedIn'
-              : (cooldowns[account.id] ?? 0) > now
-                ? 'coolingDown'
-                : undefined
-          if (verdict) {
-            seen[verdict] = true
-          }
-          return !verdict
-        })
-      const start = state.accounts.indexOf(active)
-      const rotation = [...state.accounts.slice(start + 1), ...state.accounts.slice(0, start)]
-      // The first limited chat that another profile can take picks the next profile.
-      let trigger: AutomaticAccountSwitchCut | undefined
-      let next: ManagedDataAccountSummary | undefined
-      let integration: string | undefined
-      for (const cut of onActive) {
-        integration = modelIntegration(provider, cut.record?.options?.model)
-        // A model login that isn't one of the profile's saved integrations isn't the profile's.
-        if (integration && !active.integrations.includes(integration)) {
-          continue
-        }
-        next = firstUsable(
-          rotation.filter((account) => !integration || account.integrations.includes(integration))
-        )
-        if (next) {
-          trigger = cut
-          break
-        }
-      }
+      const chosen = profileSwitchCandidates(
+        provider,
+        state,
+        active,
+        onActive,
+        cooldowns,
+        now,
+        deps
+      )
+      const { trigger, next, integration, stillAllowed, heldReserve, seen } = chosen
+      settings = chosen.settings
       if (!trigger || !next) {
         recordStays()
-        const reason = Object.values(seen).some(Boolean)
-          ? pickAutomaticSwitchSkipReason(seen)
-          : undefined
+        const reason = heldReserve
+          ? ('reserve-held' as const)
+          : Object.values(seen).some(Boolean)
+            ? pickAutomaticSwitchSkipReason(seen)
+            : undefined
         // With no other profile at all, nothing changes for these chats.
         return reason
           ? { reasons: [...onActive, ...stays].map((cut) => ({ cut, reason })) }
@@ -203,6 +192,7 @@ export function createManagedDataSwitchAdapter(
       const moved = await commitAtCut(triggerCut, async () => {
         const stillWanted = () =>
           isCurrent(triggerCut) &&
+          stillAllowed(deps.now()) &&
           cutCooldownResetAt(triggerCut.cut, deps.now()) > deps.now() &&
           sameAutomaticSwitchSettings(provider, settings, deps.settings())
         if (!stillWanted()) {
@@ -211,12 +201,26 @@ export function createManagedDataSwitchAdapter(
         // Counted only when this switch made the move: a person who already picked the target
         // leaves `applied` false. A pause or switch-off that lands while it waits still wins.
         let applied = false
+        const selectionId = accountReturnEnabled(settings) ? randomUUID() : undefined
         await service
-          .select(provider, target.id, (current) => {
-            applied = current === active.id && stillWanted()
-            moving = applied
-            return applied
-          })
+          .select(
+            provider,
+            target.id,
+            (current, live) => {
+              applied =
+                current === active.id &&
+                ((!settings.reserveAccounts?.[provider]?.length &&
+                  settings.automaticAccountSwitchStrategy !== 'subscription-expiry') ||
+                  JSON.stringify(live.accounts) === JSON.stringify(state.accounts)) &&
+                ((!selectionId &&
+                  settings.automaticAccountSwitchStrategy !== 'subscription-expiry') ||
+                  live.automaticSelectionId === state.automaticSelectionId) &&
+                stillWanted()
+              moving = applied
+              return applied
+            },
+            selectionId
+          )
           .finally(() => {
             moving = false
           })
@@ -224,9 +228,28 @@ export function createManagedDataSwitchAdapter(
           onward = { to: target.id, ...(integration ? { integration } : {}), hops: 0 }
           // Recorded after the move: a crash in between leaves the limited chat on a profile the
           // selection already left, which the next pass records as cooling.
-          deps.saveState(
-            nextAutomaticAccountSwitchState(
-              deps.settings(),
+          const latest = deps.settings()
+          const arm =
+            selectionId &&
+            sameAutomaticSwitchSettings(provider, settings, latest) &&
+            service.list(provider).automaticSelectionId === selectionId
+          const previous = latest.pendingAccountReturns?.[provider]
+          const canCarry = previous?.profileSelectionId === state.automaticSelectionId
+          const pending = arm
+            ? accountReturnAfterMove(
+                latest,
+                provider,
+                regularFirst(settings, provider, state.accounts),
+                canCarry ? active.id : null,
+                target.id,
+                profileReturnSource(onActive, active.id, now, resetAt, integration),
+                selectionId
+              )
+            : {}
+          deps.saveState({
+            ...pending,
+            ...nextAutomaticAccountSwitchState(
+              latest,
               provider,
               active.id,
               resetAt,
@@ -234,13 +257,12 @@ export function createManagedDataSwitchAdapter(
               deps.now(),
               limits
             )
-          )
+          })
         }
         return applied
       })
       return moved ? { reasons: staysOn([...onActive, ...stays], target.label) } : undefined
     },
-    // A profile this switch moved to failed to sign in: move on to the next one, at most 3 times.
     signedIn: (id) => {
       if (onward?.to.toLowerCase() === id.toLowerCase()) {
         onward = undefined
@@ -249,51 +271,20 @@ export function createManagedDataSwitchAdapter(
     // A profile this switch moved to failed to sign in: move on to the next one, at most 3 times.
     hopAfterSignOut: async (id) => {
       const from = onward
-      const settings = deps.settings()
-      if (
-        from?.to.toLowerCase() !== id.toLowerCase() ||
-        automaticAccountSwitchAfter(settings, provider) === Infinity
-      ) {
+      if (!from || from.to.toLowerCase() !== id.toLowerCase()) {
         return
       }
-      const service = deps.service()
-      const state = service.list(provider)
-      const index = state.accounts.findIndex((account) => account.id === from.to)
-      if (
-        index === -1 ||
-        state.activeAccountId !== from.to ||
-        from.hops >= Math.min(3, state.accounts.length - 1)
-      ) {
-        return
-      }
-      const cooldowns = settings.accountCooldowns?.[provider] ?? {}
-      const paused = readPausedAccountIds(settings, provider)
-      const now = deps.now()
-      const next = [...state.accounts.slice(index + 1), ...state.accounts.slice(0, index)].find(
-        (account) =>
-          !paused.has(account.id) &&
-          account.signedOutAt === undefined &&
-          !((cooldowns[account.id] ?? 0) > now) &&
-          (!from.integration || account.integrations.includes(from.integration))
+      const next = await hopProfileAfterSignOut(
+        provider,
+        deps,
+        from,
+        () => onward === from,
+        (value) => {
+          moving = value
+        }
       )
-      if (!next) {
-        return
-      }
-      let applied = false
-      await service
-        .select(provider, next.id, (current) => {
-          applied =
-            onward === from &&
-            current === from.to &&
-            sameAutomaticSwitchSettings(provider, settings, deps.settings())
-          moving = applied
-          return applied
-        })
-        .finally(() => {
-          moving = false
-        })
       if (onward === from) {
-        onward = applied ? { ...from, to: next.id, hops: from.hops + 1 } : undefined
+        onward = next === null ? undefined : (next ?? from)
       }
     }
   }

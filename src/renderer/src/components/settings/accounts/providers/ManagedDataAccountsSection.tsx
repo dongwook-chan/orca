@@ -24,7 +24,11 @@ import { AccountProvider, useAccountFilter } from '../account-provider'
 import { AccountRowMoreMenu } from '../account-row-more-menu'
 import { joinAccountDetails } from '../scope/accounts-pane-runtime'
 import { AccountCard } from '../account-card'
-import type { AccountsPanePaused } from '../accounts-pane-types'
+import type {
+  AccountsPanePaused,
+  AccountsPaneSectionModel,
+  ReserveControl
+} from '../accounts-pane-types'
 import { SavedAccountList } from '../provider-account-list'
 
 type Snapshot = { opencode?: ManagedDataAccountsState; devin?: ManagedDataAccountsState }
@@ -33,15 +37,41 @@ function accountSearchText(account: ManagedDataAccountSummary): string {
   return [account.label, ...account.integrations].join(' ')
 }
 
+export function renderManagedDataSection(
+  {
+    accountOwner,
+    reserveControl,
+    pausedAccounts,
+    searchQuery
+  }: Pick<
+    AccountsPaneSectionModel,
+    'accountOwner' | 'reserveControl' | 'pausedAccounts' | 'searchQuery'
+  >,
+  provider: ManagedDataAccountProvider,
+  ownerKey: string
+) {
+  return !searchQuery || /opencode|devin|account/i.test(searchQuery) ? (
+    <ManagedDataAccountsSection
+      key={`${provider}:${ownerKey}`}
+      provider={provider}
+      target={accountOwner}
+      reserveControl={reserveControl}
+      pausedAccounts={pausedAccounts}
+    />
+  ) : null
+}
+
 export function ManagedDataAccountsSection({
   provider,
   target,
+  reserveControl,
   pausedAccounts
 }: {
   provider: ManagedDataAccountProvider
   target: RuntimeClientTarget
   /** Present only while automatic switching is on for this owner. */
   pausedAccounts?: AccountsPanePaused
+  reserveControl?: ReserveControl
 }): React.JSX.Element {
   const t = useTranslate()
   const name =
@@ -220,6 +250,7 @@ export function ManagedDataAccountsSection({
         t={t}
         getSearchText={accountSearchText}
         renderAccount={(account) => {
+          const reserve = reserveControl?.(provider, account, busy)
           const isActive = state?.activeAccountId === account.id
           const integrations = account.integrations.join(', ')
           const label = joinAccountDetails([name, account.label, integrations])
@@ -229,6 +260,8 @@ export function ManagedDataAccountsSection({
               title={account.label}
               label={label}
               active={isActive}
+              subscription={reserve?.subscription}
+              reserved={reserve?.reserved}
               paused={pausedAccounts?.isPaused(provider, account.id) === true}
               detail={integrations || undefined}
               onSelect={() => void mutate('select', account.id)}
@@ -236,6 +269,7 @@ export function ManagedDataAccountsSection({
               selectDisabled={busy || isActive}
               actions={
                 <AccountRowMoreMenu
+                  reserve={reserve}
                   accountLabel={label}
                   t={t}
                   remove={{

@@ -85,10 +85,12 @@ function makeCodexAccounts(count: number): CodexRateLimitAccountsState['accounts
 
 function ProviderAccountsFixture({
   provider,
-  count
+  count,
+  idle = false
 }: {
   provider: 'claude' | 'codex'
   count: number
+  idle?: boolean
 }): React.JSX.Element {
   const [activeId, setActiveId] = useState<string | null>(count > 0 ? 'a1' : null)
   const [order, setOrder] = useState<ProviderAccountOrder>({})
@@ -102,7 +104,14 @@ function ProviderAccountsFixture({
         accountId: entry.id,
         rateLimits: {
           provider: usageProvider,
-          session: null,
+          session: idle
+            ? {
+                usedPercent: 0,
+                windowMinutes: 300,
+                resetsAt: BASE_TIMESTAMP + 18_000_000 - (entry.id === 'a2' ? 60000 : 0),
+                resetDescription: null
+              }
+            : null,
           weekly: null,
           planType: entry.plan,
           updatedAt: BASE_TIMESTAMP,
@@ -232,15 +241,17 @@ export const claudeManyNarrow = defineFixture({
   render: () => <ProviderAccountsFixture provider="claude" count={25} />
 })
 
-export const codexMany = defineFixture({
-  width: 640,
-  render: () => <ProviderAccountsFixture provider="codex" count={25} />
-})
+function codexFixture(count: number, idle = false) {
+  return defineFixture({
+    width: 640,
+    render: () => <ProviderAccountsFixture provider="codex" count={count} idle={idle} />
+  })
+}
 
-export const codexThree = defineFixture({
-  width: 640,
-  render: () => <ProviderAccountsFixture provider="codex" count={3} />
-})
+export const codexMany = codexFixture(25)
+export const codexThree = codexFixture(3)
+export const codexIdle = codexFixture(3, true)
+export const codexIdleNarrow = defineFixture({ ...codexIdle, width: 360 })
 
 function ScopeSwitchFixture(): React.JSX.Element {
   const [scope, setScope] = useState<'local' | 'remote'>('local')

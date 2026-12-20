@@ -6,12 +6,13 @@ import { readRecord, readString } from '../../codex/app-server/codex-item-field-
 import { CODEX_DISABLE_PLUGINS_ARGS } from '../../codex-cli/codex-read-only-app-server-args'
 import { buildWslCodexAppServerArgs } from '../../codex-cli/wsl-codex-command'
 import { isCodexLoginAuthUrl } from './codex-login-auth-url'
-import type { LoginCancellation } from './codex-login-types'
+import { RECOVERY_ENV_KEYS, type LoginCancellation } from './codex-login-types'
 
 // The app server returns the browser URL to its client. The login CLI can open it even with BROWSER set.
 export async function copyCodexLoginLink(options: {
   command: string
   home: string
+  privateStaging?: boolean
   wsl: WslUncPathInfo | null
   timeoutMs: number
   cancellation: LoginCancellation
@@ -39,6 +40,12 @@ export async function copyCodexLoginLink(options: {
         command,
         args,
         cliPath: wsl ? null : command,
+        ...(options.privateStaging
+          ? {
+              cwd: home,
+              envToDelete: RECOVERY_ENV_KEYS
+            }
+          : {}),
         env: wsl ? undefined : { CODEX_HOME: home },
         timeoutMs: options.timeoutMs,
         signal: controller.signal,

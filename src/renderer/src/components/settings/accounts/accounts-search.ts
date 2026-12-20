@@ -16,13 +16,17 @@ import {
   ACCOUNTS_MINIMAX_SECTION_ID,
   getAccountsMiniMaxSearchEntries
 } from './accounts-minimax-search'
-import { getRunningSessionSwitchSearchEntries } from './running-session-switch-search'
+import {
+  getAutomaticSwitchSearchEntry,
+  getRunningSessionSwitchSearchEntries
+} from './running-session-switch-search'
 import {
   ACCOUNTS_ZCODE_SECTION_ID,
   getAccountsZcodePlanSearchEntries
 } from './accounts-zcode-plan-search'
 
 export {
+  getAutomaticSwitchSearchEntry,
   getAccountsDeepSeekSearchEntries,
   getAccountsMiniMaxSearchEntries,
   getAccountsZcodePlanSearchEntries
@@ -67,6 +71,8 @@ export const getAccountsCodexSearchEntries = createLocalizedCatalog(() => [
     ),
     keywords: [
       ...translateSearchKeyword('auto.components.settings.accounts.search.70d1b8def5', 'codex'),
+      ...translateSearchKeyword('accounts.window.single', 'Open 5-hour window'),
+      ...translateSearchKeyword('accounts.window.search', 'unstarted 5-hour windows'),
       ...translateSearchKeyword('auto.components.settings.accounts.search.06662af91e', 'account'),
       ...translateSearchKeyword(
         'auto.components.settings.accounts.search.e949b08ffb',
@@ -269,6 +275,7 @@ export const getAccountsCursorSearchEntries = createLocalizedCatalog(() => [
 
 function buildAccountsPaneSearchEntries(includeZcodeCliSetup: boolean): SettingsSearchEntry[] {
   return [
+    getAutomaticSwitchSearchEntry(),
     ...getAccountsLocationSearchEntries(),
     ...getAccountsClaudeSearchEntries(),
     ...getAccountsCodexSearchEntries(),

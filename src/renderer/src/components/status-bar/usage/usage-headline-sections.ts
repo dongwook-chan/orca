@@ -28,7 +28,7 @@ import { getWindowSections } from './provider-usage-labels'
 import { USAGE_URGENT_PERCENT } from './usage-health-tone'
 import { formatPoolRosterLabel } from './usage-pool-label'
 
-export type UsageSection = { label: string; window: RateLimitWindow }
+export type UsageSection = { label: string; window: RateLimitWindow; idle?: boolean }
 
 // Drop null and missing windows from partial/rehydrated snapshots before reading percentages.
 export function usedSections(p: ProviderRateLimits, t?: Translate): UsageSection[] {
@@ -110,6 +110,12 @@ export function shortUsageLabel(
   if (p.provider === 'zcode' && section.window === p.monthly) {
     return section.label
   }
+  if (section.idle) {
+    const label = formatWindowLabel(section.window.windowMinutes)
+    return useRemainingDuration
+      ? label
+      : `${label} · ${(t ?? translate)('accounts.window.idle', 'Not started yet')}`
+  }
   return useRemainingDuration
     ? formatRateLimitWindowChipLabel(section.window, undefined, t)
     : formatWindowLabel(section.window.windowMinutes)
@@ -172,7 +178,7 @@ export function getTightestUsageResetAt(
     }
     return latest
   }
-  return validResetAt(headline.window.resetsAt)
+  return headline.idle ? null : validResetAt(headline.window.resetsAt)
 }
 
 export function getUsageHeadlineSection(

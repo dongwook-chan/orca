@@ -47,6 +47,9 @@ export async function handleSettingsSet(
   // Only the main-process UNC confirmation dialog may persist trusted UNC hosts.
   delete sanitizedArgs.allowedUncHosts
   // Cooldowns, handled cut identities and floors are written only by the host's account operations.
+  delete sanitizedArgs.proactiveSwitchFloors
+  delete sanitizedArgs.confirmedAccountStops
+  delete sanitizedArgs.pendingAccountReturns
   delete sanitizedArgs.accountCooldowns
   delete sanitizedArgs.accountFallbackCooldowns
   delete sanitizedArgs.automaticAccountSwitchHandledCuts

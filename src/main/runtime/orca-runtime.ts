@@ -1,3 +1,4 @@
+import { bindCodexActivity } from './construction/runtime-codex-activity'
 import { announceAgentCliUpdatesFinished } from '../agent-cli-update/agent-cli-update-events'
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import { chatMailPlace } from '../external-conversations/external-conversation-links'
@@ -52,10 +53,7 @@ import { requireSwitchedOn } from './construction/require-sidebar-inputs-enabled
 import { HEADLESS_RUNTIME_WINDOW_ID } from '../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { getHostDisplayLabelOverrides } from '../../shared/execution-host/host-setting-overrides'
 import type { OrchestrationDb } from './orchestration/db/orchestration-db'
-import {
-  notifyAgentQuestionLazy,
-  startRestoredWorkerMailLazy
-} from './orchestration/restored-worker-mail-startup'
+import * as workerMail from './orchestration/restored-worker-mail-startup'
 import type { Bot, BotAgent } from '../../shared/bot-types'
 import type { PeerServerAnswerStatus } from './orchestration/federation/peer-mail/peer-mail-relay'
 import { LazyPeerMailRelay } from './orchestration/federation/peer-mail/lazy-peer-mail-relay'
@@ -225,6 +223,7 @@ class OrcaRuntimeService extends OrcaRuntimeWithWindowOwnership {
     this.terminalIdentity.handleTouches.listenPty((ptyId) =>
       this.workspaceLayoutStream.markRemoteHandlesDirty(ptyId ?? undefined)
     )
+    bindCodexActivity(this, this.accounts, this.terminalIdentity)
   }
 
   protected override getOwnershipLayoutStream = () => this.workspaceLayoutStream
@@ -306,10 +305,10 @@ class OrcaRuntimeService extends OrcaRuntimeWithWindowOwnership {
 
   protected continueRestoredWorkerMail(db: OrchestrationDb): void {
     const isCurrent = () => this._orchestrationDb === db
-    startRestoredWorkerMailLazy(this, db, isCurrent)
+    workerMail.startRestoredWorkerMailLazy(this, db, isCurrent)
     BotHosts.restoreBotGroups(this, () => isCurrent() && !db.isClosed)
     this.startQuestionReconciler(db, (taker, ids, chat) =>
-      notifyAgentQuestionLazy(this, taker, ids, chat)
+      workerMail.notifyAgentQuestionLazy(this, taker, ids, chat)
     )
   }
 

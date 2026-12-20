@@ -1,33 +1,29 @@
+import type { ManagedSwitchDeps as Deps } from './managed-reserves'
+import { rememberManagedMove } from './remember-managed-move'
+import { managedLimitOrder } from './weekly-reset-order'
 import type { OrderedAccountProvider } from '../../../shared/agent-accounts/provider-account-order'
-import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
-import {
-  isLegacyAgentSessionAccountHome,
-  type AgentSessionAccountHome
-} from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { isLegacyAgentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { getManagedAccountDisplayName } from '../../../shared/agent-accounts/managed-account-display-names'
 import * as cdCodec from '../../../shared/agent-accounts/account-cooldown-codec'
 import {
   automaticAccountSwitchAfter,
-  readAutomaticAccountSwitchHandledCuts,
-  type AutomaticAccountSwitchSettings
+  readAutomaticAccountSwitchHandledCuts
 } from '../../../shared/settings/host-owned-settings'
 import { readPausedAccountIds } from '../../../shared/settings/paused-accounts'
 import { CLAUDE_NON_SUBSCRIPTION_ENV } from '../../claude/structured/lifecycle/claude-structured-acquisition-message'
 import { getClaudeProfileRouter } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
-import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
 import {
   usageLimitContinueIdentity,
   type HostUsageLimitCut
 } from '../../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-chain'
 import { sameAccountHome } from '../../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-relaunch'
-import {
-  hasClaudeNonSubscriptionSettingsEnv,
-  type RecoveryTranscriptReader
-} from './account-recovery-history'
+import { hasClaudeNonSubscriptionSettingsEnv } from './account-recovery-history'
 import { recordManagedSourceCooldowns } from './automatic-switch-source-recording'
 import { claudeRecoveryLogin } from './next-account-sign-in'
 import { resolveNextHostAccountLogged } from './next-account-resolution'
 import {
+  type AccountSwitchStatePatch,
+  type HostAutomaticAccountSwitchRequest,
   MANAGED_ACCOUNT_LANES,
   provenManagedSwitchCooldown,
   type AutomaticAccountSwitchCut,
@@ -55,35 +51,12 @@ import {
 
 export { sameAutomaticSwitchSettings, type AccountSwitchSettings, type ManagedAccountLane }
 export type { AutomaticAccountSwitchCut }
-export type AutomaticAccountSwitchRequest = {
-  provider: OrderedAccountProvider
-  cuts: readonly AutomaticAccountSwitchCut[]
-  isCurrent: (cut: AutomaticAccountSwitchCut) => boolean
-  commitAtCut: <T>(cut: AutomaticAccountSwitchCut, run: () => Promise<T>) => Promise<T | undefined>
-}
-export type AccountSwitchStatePatch = Pick<
-  AutomaticAccountSwitchSettings,
-  'accountCooldowns' | 'automaticAccountSwitchHandledCuts' | 'accountFallbackCooldowns'
->
+export type AutomaticAccountSwitchRequest = Omit<
+  HostAutomaticAccountSwitchRequest,
+  'provider' | 'hostId'
+> & { provider: OrderedAccountProvider }
+export type { AccountSwitchStatePatch }
 export { MANAGED_ACCOUNT_LANES }
-type Deps = {
-  lane: ManagedAccountLane
-  settings: () => AccountSwitchSettings
-  saveState: (patch: AccountSwitchStatePatch) => void
-  rateLimits: Pick<RateLimitService, 'cachedAccountUsage'> | null
-  hasRecoveredAfter?: (key: string, since: number) => boolean
-  markSignedOut?: (accountId: string, signedOutAt: number) => Promise<void> | void
-  launchEnv: () => NodeJS.ProcessEnv
-  launchHome: (record: AgentSessionRecord) => Promise<AgentSessionAccountHome | null>
-  hostLaunchHome?: () => Promise<AgentSessionAccountHome | null>
-  transcript: RecoveryTranscriptReader
-  canPrepare: () => boolean
-  select: (
-    id: string,
-    beforeCommit: (stillIdle: () => boolean) => void
-  ) => Promise<{ activeAccountId: string | null } | undefined> | undefined
-  now: () => number
-}
 const superseded = new Error('Automatic account switch superseded')
 
 export const automaticSwitchCutIdentity = (
@@ -209,11 +182,14 @@ export async function switchAccountAfterLimit(
       active && router && !('managedHomePath' in active)
         ? (await bound(claudeRecoveryLogin(router, launchEnv)(active))).covered
         : false
+    assertCurrent()
+    const order = managedLimitOrder(deps, settings, affected, covered, now)
+    settings = order.settings
     const next = await bound(
       resolveNextHostAccountLogged({
         provider,
         settings: deps.settings(),
-        observations: deps.rateLimits?.cachedAccountUsage(provider, true),
+        ...order.candidates,
         cooldowns: settings.accountCooldowns?.[provider],
         launchEnv,
         activeAccount: { id, home: launch.path, coveredBySystemDefault: covered },
@@ -254,7 +230,7 @@ export async function switchAccountAfterLimit(
         handledIds,
         onward,
         deps,
-        () => current() && deps.now() < deadlineAt,
+        () => current() && deps.now() < deadlineAt && order.current(next.candidate.id),
         superseded
       )
       let [moved, settled] = [false, false]
@@ -268,6 +244,7 @@ export async function switchAccountAfterLimit(
         if (!moved) {
           return undefined
         }
+        rememberManagedMove(deps, settings, next.candidate.id, covered || onward ? [] : affected)
         return {
           ...trigger,
           ...(onwardFrom ? { movedFrom: onwardFrom } : {}),

@@ -49,7 +49,80 @@ When polling is enabled, Orca uses the token from your existing Claude Code logi
 
 The status bar always reflects the _active_ account. Other configured accounts are visible in the account switcher with their own usage.
 
-When **Switch accounts automatically** is on, a confirmed limit can move an eligible Codex chat, terminal or worker to the next saved account on that host. A Codex chat limit card offers **Auto-switch** when an eligible alternative is saved; turning it on resumes the chat and enables automatic switching. Orca waits for the current turn to finish before restarting the session on the selected account; the chat shows **Switching accounts automatically** while it works. A terminal moves only when that terminal reaches its own limit; other terminals can continue on their accounts. Manual account changes still follow the provider's normal restart rules.
+Turn on **Switch accounts automatically** in **Settings → Accounts** to choose a **Switching order** for the selected host. Drag Claude, Codex or Antigravity accounts to change their saved order. OpenCode and Devin use the order in which you added the profiles.
+
+- **Rotate in order** (default) starts after the current account and wraps around to the top.
+- **Fixed priority** starts at the top each time a limit triggers a switch. With A, B and C saved in that order and both alternatives equally eligible, a limit on B selects A. Rotation selects C.
+- **Soonest weekly reset** prefers the eligible regular account whose weekly quota resets first. Saved order breaks ties.
+- **Highest external usage** prefers the eligible Codex account with the fastest estimated weekly usage growth while this host is idle.
+- **Soonest subscription end** prefers the earliest last paid day you enter for a regular account. Saved order breaks ties.
+
+All modes skip paused or unavailable accounts. Claude and Codex prefer accounts with recent usage showing room over accounts with unknown usage. You can still select a paused account manually. Changing the order alone leaves the current account selected.
+
+### Soonest weekly reset
+
+For new Claude and Codex chats and host-planned agent terminals, Orca compares the selected saved account with the other regular accounts on that host. If the selected account wins, it stays selected. A change updates the host selection for new work. Running tasks, restored terminals, explicit account overrides and history resumes do not trigger this comparison.
+
+Orca uses existing host readings from the last 30 minutes, taken since sign-in. Both the 5-hour and 7-day windows must have a future reset and at least 5% remaining (95% used qualifies). For Claude Fable, its own weekly window must also have room. Only the overall weekly reset determines order. Subscription dates, credits and estimated windows cannot supply a reset.
+
+- A candidate must be below both enabled early switching thresholds. If the selected account reaches a threshold, the candidate must also have lower peak usage. A manual selection or an automatic move requires newer readings before another launch can change the selection.
+- If Orca cannot verify the selected account or find a qualifying alternative, it keeps the selection. At an actual limit it tries ranked regular accounts first, then applies normal rotation and availability checks to accounts without a reliable ranking. Accounts known to be below the margin or at an enabled threshold stay out of that ranking and fallback. Reserves still require confirmed exhaustion.
+- Antigravity shares a login and reports model group quotas. OpenCode and OpenCode 2 lack matching per-profile windows, and Devin reports stops without paired usage windows. These providers retain rotation at a limit. Older hosts omit the new choice. Return after recovery requires **Fixed priority**.
+
+### Highest external usage
+
+For new Codex chats, host-planned agent terminals and eligible switches at a usage limit, Orca ranks regular accounts by estimated external usage, highest first. It uses the same fresh readings, 5% margin, early thresholds and fallback as **Soonest weekly reset**. A tie goes to the earliest upcoming weekly reset, then to saved order. A manual selection requires newer readings before a launch can change it. Running tasks, explicit overrides and history resumes keep their usual routing.
+
+Orca adds up increases in weekly usage over the last 7 days and divides by the total hours observed, including intervals with no change. For example, an increase from 20% to 32% over 6 observed hours scores **2 percentage points per hour**. With fewer than 6 hours, an account gets the median rate of measured accounts on this host. If none qualify, all scores are zero.
+
+Orca collects samples only while automatic switching and this order are enabled. It uses existing usage checks, so accounts checked infrequently may stay below 6 hours. Two consecutive checks must be at most 90 minutes apart, with the same login and weekly reset. Orca requires at least 10 minutes of observed inactivity before the first check and excludes local work throughout the interval. Open local terminals, attached Codex chats and uncertain worker activity can prevent sampling. Failed checks and restarts break the sequence.
+
+This estimate cannot identify who used the account or where. Usage reported late or from programs outside Orca can count toward the estimate. Only completed intervals are saved in the host profile. Other providers keep rotation and their existing threshold behavior. Older hosts omit this option.
+
+### Soonest subscription end
+
+Choose **Soonest subscription end** on the host where you run the agent. Under a saved account, select **Set subscription end date**, enter the last paid day in **YYYY-MM-DD** format and select **Save**. Select the displayed manual date to review or edit it, or choose **Clear date**. Dates stay on that host when you change orders or turn off switching. Older hosts omit this option.
+
+Each date is valid until midnight UTC at the start of the following day, regardless of the time zone on either device. Update it yourself after a renewal. Orca does not verify it with the provider or infer it from a sign-in, plan, quota reset or reset credit. A past or missing date gives no priority and never prevents manual use.
+
+- For new Claude and Codex chats and host-planned agent terminals, Orca compares the selected account with other eligible regular accounts. The same recent sign-in and usage checks as weekly ordering apply. The weekly order’s 5% margin is specific to that order. A destination needs room and must stay below every enabled early threshold. When a threshold fires, it must also have lower peak usage.
+- If the selected account wins or no date qualifies, Orca keeps the selection unless an enabled early threshold calls for a switch. A manual pick or automatic switch requires newer readings before another launch can change accounts. Running work and resumed history do not trigger this comparison.
+- At an existing limit switch, eligible dated accounts come first, then regular rotation. Claude and Codex still prefer known room to unknown usage. Antigravity uses its existing shared login switch. OpenCode, OpenCode 2 and Devin change the profile for future chats only. These providers use the dates at limits only. Dates never trigger a retry or release a reserve.
+
+### Reserve accounts
+
+With automatic switching on, open a saved account’s **More actions** menu and choose **Keep in reserve**. Choose **Use as a regular account** to undo it. You can still select a reserve manually. Pausing it also prevents automatic emergency use.
+
+Orca tries regular accounts first. A confirmed usage stop can unlock reserves only when every regular account on that host for the same provider has reached its applicable limit. A recent usage reading or a confirmed stop with an unexpired provider reset can establish this. Missing readings, cooldowns alone, sign-in errors and incompatible models cannot. If every account is a reserve, select one manually. Early switching and automatic return never select a reserve.
+
+Reserves follow fixed priority or rotation, even when regular accounts use weekly resets, external usage or subscription dates. OpenCode and OpenCode 2 share profiles. Each host keeps its own choices. Older hosts without this setting keep their existing behavior.
+
+### Switch before a limit
+
+For saved Claude and Codex accounts, set **Switch at 5-hour usage** or **Switch at weekly usage** to a percentage used (1–99%). Both start at **Off** on each host. For example, set 5-hour usage to 90% and weekly usage to 80%. Reaching either line lets a new chat or host-planned agent terminal switch early. Choose **Off** to clear either line.
+
+Orca checks the usage already available on the selected host. Both accounts need recent readings for both periods with future reset times. The first eligible account in your switching order must be below every enabled threshold and have a lower peak usage across the two periods. For Claude Fable, Orca also checks its weekly limit. If no account qualifies, the selection stays the same. Early switching leaves running work and resumed conversations alone.
+
+### Return after recovery
+
+With **Fixed priority**, turn on **Return to a higher-priority account** to let new work use an account that Orca automatically switched away from. This option is off by default on each host. For example, if A reaches a limit and Orca switches to B, the next eligible launch after A recovers selects A. Selecting an account yourself, changing the order or turning off either switch cancels pending returns. The return does not restart a running agent or resend a prompt.
+
+- If you set early switching thresholds, a returning Claude or Codex account must also be below each enabled threshold. After an early switch, the original account must have more room than the current one before Orca returns to it.
+- For saved Claude and Codex accounts, new chats and host-planned agent terminals check the latest usage already available on that host. Orca waits for a fresh reading that confirms room in the affected windows and respects provider cooldowns. Missing usage or an expired estimate alone cannot trigger a return.
+- For OpenCode (including OpenCode 2) and Devin, new chats can return after a reset time reported by the provider. Orca ignores estimates and resets more than a day overdue. OpenCode checks the model integration.
+- Antigravity shares a login across sessions, so it stays on the fallback account. Resuming history and restoring terminals do not trigger a return.
+
+OpenCode, OpenCode 2 and Devin use the selected profile for new chats. The limited chat stays on its original profile.
+
+A confirmed limit can move an eligible Codex chat, terminal or worker to another saved account on that host. A Codex chat limit card offers **Auto-switch** when an eligible alternative is saved. Turning it on resumes the chat and enables automatic switching. Orca waits for the current turn to finish before restarting the session on the selected account. The chat shows **Switching accounts automatically** while it works. A terminal moves only when that terminal reaches its own limit. Other terminals can continue on their accounts. Manual account changes still follow the provider's normal restart rules.
+
+### Open a Codex 5-hour window
+
+In **Settings → Accounts → Codex**, **Not started yet** means the last reading showed 0% used and a reset five hours from that reading. A running window can still show 0% after rounding.
+
+Choose **Open 5-hour window** from a saved account’s **More actions** menu, or **Open all unstarted 5-hour windows** to review the eligible accounts together. Confirming uses real Codex quota. Orca sends a short, low-effort request in an isolated, read-only Codex session on the account’s host. Your selection and running sessions stay unchanged.
+
+Orca rechecks each listed account in order. It skips accounts that are already running or no longer eligible. System default, paused accounts and accounts without a usable reading are excluded. If Codex explicitly rejects the model, Orca can try one other visible model. After a reply, Orca checks usage up to three times without sending another prompt. **Replied, start unconfirmed** means the reply arrived but the checks could not confirm a start. Refresh usage before sending another request.
 
 ## Usage roster
 

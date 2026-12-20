@@ -176,7 +176,16 @@ it('withholds skill publishing on a host with no skill service', async () => {
   expect(runtime.getClientSettings().hostSettingWrites).not.toContain('agentSkillSharingEnabled')
 })
 
-it('blocks mobile, plugin, and agent RPC callers from writing pausedAccounts while allowing desktop', async () => {
+it.each([
+  { patch: { reserveAccounts: { devin: [{ id: 'd1', createdAt: 1, reserve: true }] } } },
+  { patch: { pausedAccounts: { claude: ['c1'] } } },
+  { patch: { automaticAccountFiveHourPercent: 86 } },
+  { patch: { automaticAccountWeeklyPercent: 71 } },
+  { patch: { automaticAccountReturn: true } },
+  { patch: { automaticAccountSwitchStrategy: 'fixed' } },
+  { patch: { automaticAccountSwitchStrategy: 'subscription-expiry' } },
+  { patch: { automaticAccountSwitchStrategy: 'weekly-reset' } }
+])('restricts automatic switching writes to desktop callers for $patch', async ({ patch }) => {
   const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
   const runtime = new OrcaRuntimeService(store)
   const update = (options: RpcDispatchStreamingOptions) =>
@@ -185,7 +194,7 @@ it('blocks mobile, plugin, and agent RPC callers from writing pausedAccounts whi
         id: 'settings',
         authToken: 'test',
         method: 'settings.update',
-        params: { pausedAccounts: { claude: ['c1'] } }
+        params: patch
       },
       options
     )
@@ -205,15 +214,18 @@ it('blocks mobile, plugin, and agent RPC callers from writing pausedAccounts whi
   for (const [who, options] of Object.entries(blocked)) {
     await expect(update(options), who).resolves.toMatchObject({ ok: false })
   }
-  expect(runtime.getClientSettings().pausedAccounts).toEqual({})
+  expect(runtime.getClientSettings()).toMatchObject({
+    pausedAccounts: {},
+    automaticAccountSwitchStrategy: 'rotation'
+  })
 
   await expect(
     update({ callerScope: paired, pairedDeviceId: 'desktop-1', clientCapabilities: person })
   ).resolves.toMatchObject({
     ok: true,
-    result: { settings: { pausedAccounts: { claude: ['c1'] } } }
+    result: { settings: patch }
   })
-  expect(store.getSettings().pausedAccounts).toEqual({ claude: ['c1'] })
+  expect(store.getSettings()).toMatchObject(patch)
 })
 
 it('lets a person, but no agent or plugin, change which server receives the Gitea token', async () => {
@@ -328,4 +340,48 @@ it('reports workspaceDir as a host-owned setting and lets only a person update i
     })
   }
   expect(store.getSettings().workspaceDir).toBe(browserDir)
+})
+
+it('isolates paid dates from settings snapshots, non-desktop reads and unrelated writes', async () => {
+  const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
+  const runtime = new OrcaRuntimeService(store)
+  const dispatcher = new RpcDispatcher({ runtime, methods: CLIENT_UI_METHODS })
+  const rpc = (options: RpcDispatchStreamingOptions, params?: unknown) =>
+    dispatcher.dispatch(
+      {
+        id: 'dates',
+        authToken: 'test',
+        method: params ? 'settings.update' : 'settings.get',
+        params
+      },
+      options
+    )
+  const desktop = { callerScope: paired, pairedDeviceId: 'desktop-1', clientCapabilities: person }
+  const row = { id: 'profile', createdAt: 1, date: '2031-03-02' }
+  const edit = { subscriptionDateEdit: { provider: 'devin', ...row } }
+  await expect(rpc(desktop, edit)).resolves.toMatchObject({
+    ok: true,
+    result: { accountSubscriptionDates: { devin: [row] } }
+  })
+  for (const opts of [
+    ...Object.values(refused),
+    { ...desktop, plugin: { key: 'p', name: 'Plugin' } }
+  ]) {
+    await expect(rpc(opts, edit)).resolves.toMatchObject({ ok: false })
+    for (const response of [await rpc(opts), await rpc(opts, { machineName: 'test' })]) {
+      expect(JSON.stringify(response)).not.toContain('2031-03-02')
+    }
+  }
+  await expect(rpc(desktop, { accountSubscriptionDates: {} })).resolves.toMatchObject({ ok: false })
+  await expect(
+    rpc(desktop, { subscriptionDateEdit: { ...edit.subscriptionDateEdit, date: '2031-02-29' } })
+  ).resolves.toMatchObject({ ok: false })
+  await expect(
+    rpc(desktop, { automaticAccountSwitchStrategy: 'weekly-reset' })
+  ).resolves.toMatchObject({ ok: true, result: { accountSubscriptionDates: { devin: [row] } } })
+  expect(runtime.getClientSettings()).not.toHaveProperty('accountSubscriptionDates')
+  await expect(rpc(desktop)).resolves.toMatchObject({
+    ok: true,
+    result: { accountSubscriptionDates: { devin: [row] } }
+  })
 })

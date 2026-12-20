@@ -1,18 +1,82 @@
 import type {
+  CodexAccountSelectionTarget,
+  NormalizedCodexAccountSelectionTarget
+} from '../../../shared/agent-accounts/codex/codex-selection-lane'
+import type {
   AntigravityAccountUsage,
-  ProviderRateLimits
+  ProviderRateLimits,
+  UsageReadingAccount
 } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 import {
   createEmptyUsageReadingsSnapshot,
   LOCAL_USAGE_READINGS_HOST_ID,
   type UsageReadingsSnapshot
 } from '../../../shared/agent-usage/rate-limits/usage-readings-types'
+import type { CodexExternalUsage } from '../../providers/accounts/codex-external-usage'
 import type { UsageReadingsStore } from '../readings/usage-readings-store'
 import type { InternalRateLimitState } from './service-types'
 import { RateLimitServiceState } from './service-state'
 
 export abstract class RateLimitServiceReadings extends RateLimitServiceState {
+  codexExternalUsage?: CodexExternalUsage
   protected readingsStore: UsageReadingsStore | null = null
+
+  protected async resolveCodexHome(
+    target?: CodexAccountSelectionTarget,
+    independent = false
+  ): Promise<{
+    skip: boolean
+    homePath: string | null
+    readingAccount?: UsageReadingAccount
+  }> {
+    if (independent && target?.runtime === 'host') {
+      this.codexExternalUsage?.interrupt()
+    }
+    const resolution = await this.codexHomePathResolver?.(target)
+    if (!resolution) {
+      return { skip: false, homePath: null }
+    }
+    return resolution.kind === 'skip'
+      ? { skip: true, homePath: null }
+      : {
+          skip: false,
+          homePath: resolution.codexHomePath,
+          readingAccount: resolution.readingAccount
+        }
+  }
+
+  protected async prepareCodexHome(
+    target: NormalizedCodexAccountSelectionTarget,
+    disabled = false
+  ) {
+    const observe = target.runtime === 'host' ? this.codexExternalUsage?.begin() : undefined
+    const home = disabled
+      ? { skip: true, homePath: null, readingAccount: undefined }
+      : await this.resolveCodexHome(target)
+    const finish = observe && (await observe(home.homePath, home.readingAccount))
+    return {
+      ...home,
+      observe:
+        finish &&
+        (async (reading: ProviderRateLimits | null, latest?: UsageReadingAccount) => {
+          if (
+            reading &&
+            latest?.runtime === 'host' &&
+            latest.wslDistro === null &&
+            latest.accountId === home.readingAccount?.accountId
+          ) {
+            await finish(reading)
+          }
+        })
+    }
+  }
+
+  protected resetUsageBackoff(provider: ProviderRateLimits['provider']): void {
+    if (provider === 'codex') {
+      this.codexExternalUsage?.interrupt()
+    }
+    this.activeFailureStreakByProvider[provider] = 0
+  }
 
   setReadingsStore(store: UsageReadingsStore | null): void {
     this.readingsStore = store

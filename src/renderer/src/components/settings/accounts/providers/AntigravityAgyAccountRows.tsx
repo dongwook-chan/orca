@@ -7,7 +7,7 @@ import { openAppHttpLinkFromAnchor } from '@/lib/browser/navigation/app-http-lin
 import { Button } from '../../../ui/button'
 import type { AntigravityChatSignInControls } from '../../../provider-accounts/use-antigravity-chat-sign-in'
 import { AccountCard, AccountCardPlaceholder, AccountCardTag } from '../account-card'
-import type { AccountsPanePaused } from '../accounts-pane-types'
+import type { AccountsPanePaused, ReserveControl } from '../accounts-pane-types'
 import { SavedAccountList } from '../provider-account-list'
 import { AntigravityAgySignedInCard } from './AntigravityAgySignedInCard'
 import {
@@ -34,6 +34,7 @@ export function AntigravityAgyAccountRows({
   run,
   reorder,
   rename,
+  reserveControl,
   pause,
   signIn,
   terminalOnly = false
@@ -50,6 +51,7 @@ export function AntigravityAgyAccountRows({
   reorder?: (accountIds: string[]) => void
   rename?: AntigravityAccountRename
   pause?: AccountsPanePaused
+  reserveControl?: ReserveControl
   /** This host's in-app agy sign-in; absent where Orca can't run it (a WSL distro). */
   signIn?: AntigravityChatSignInControls
   /** Chats sign in another way, so agy's active account serves only the terminal. */
@@ -319,6 +321,7 @@ export function AntigravityAgyAccountRows({
               selecting={selectingId === account.id}
               limits={readings.get(account.id)}
               unreadStatus={view.unreadStatus(account.id)}
+              reserve={reserveControl?.('antigravity', account, busy)}
               paused={pause?.isPaused('antigravity', account.id) === true}
               onTogglePause={pause && (() => pause.toggle('antigravity', account.id))}
               adc={adc}

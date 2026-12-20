@@ -1,4 +1,7 @@
+import type { GlobalSettings } from '../../../../../../shared/settings/global-settings-types'
 import { useState } from 'react'
+import type { AutomaticAccountSwitchStrategy } from '../../../../../../shared/settings/host-owned-settings'
+import { SettingsGroup } from '../../section-layout/SettingsGroup'
 import { defineFixture } from '../../../../component-fixtures/component-fixture'
 import { getDefaultSettings } from '../../../../../../shared/orca-profiles/constants'
 import type {
@@ -12,7 +15,10 @@ import { SettingsSection } from '../../section-layout/SettingsSection'
 import { SettingsSectionStack } from '../../section-layout/SettingsSectionStack'
 import { renderClaudeAccountsSection } from '../claude/accounts-pane-claude-section'
 import type { AccountsPaneSectionModel } from '../accounts-pane-types'
-import { AutomaticAccountSwitchingSetting } from './AutomaticAccountSwitchingSetting'
+import {
+  AutomaticAccountSwitchingSetting,
+  useAutomaticAccountSwitching
+} from './AutomaticAccountSwitchingSetting'
 
 const BASE_TIMESTAMP = Date.UTC(2026, 10, 27, 19, 3, 0)
 
@@ -41,11 +47,54 @@ const SEEDED_CLAUDE_ACCOUNTS: ClaudeRateLimitAccountsState['accounts'] = [
   }
 ]
 
-function AccountsSwitchFixture({ initialEnabled }: { initialEnabled: boolean }): React.JSX.Element {
+function AccountsSwitchFixture({
+  initialEnabled,
+  initialStrategy = 'rotation'
+}: {
+  initialEnabled: boolean
+  initialStrategy?: AutomaticAccountSwitchStrategy
+}): React.JSX.Element {
+  const [fiveHour, setFiveHour] = useState<number | null>(null)
+  const [weekly, setWeekly] = useState<number | null>(null)
+  const [returnOnRecovery, setReturn] = useState(false)
   const [enabled, setEnabled] = useState(initialEnabled)
   const [activeId, setActiveId] = useState<string | null>('a1')
   const [order, setOrder] = useState<ProviderAccountOrder>({ claude: ['a1', 'a2'] })
-  const settings = getDefaultSettings('/fixture')
+  const [settings, setSettings] = useState<GlobalSettings>(() => ({
+    ...getDefaultSettings('/fixture'),
+    automaticAccountSwitching: initialEnabled,
+    automaticAccountSwitchStrategy: initialStrategy,
+    accountSubscriptionDates:
+      initialStrategy === 'subscription-expiry'
+        ? { claude: [{ id: 'a1', createdAt: BASE_TIMESTAMP, date: '2028-02-29' }] }
+        : {},
+    reserveAccounts:
+      initialStrategy === 'fixed'
+        ? { claude: [{ id: 'a2', createdAt: BASE_TIMESTAMP - 86_400_000, reserve: true }] }
+        : {}
+  }))
+  const controls = useAutomaticAccountSwitching({
+    available: true,
+    environmentId: null,
+    settings: { ...settings, automaticAccountSwitching: enabled },
+    updateSettingsOrThrow: async (patch) => {
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      const edit = patch.subscriptionDateEdit
+      setSettings((current) => ({
+        ...current,
+        ...patch,
+        accountSubscriptionDates: edit
+          ? {
+              claude: [
+                ...(current.accountSubscriptionDates?.claude ?? []).filter((a) => a.id !== edit.id),
+                ...(edit.date ? [{ id: edit.id, createdAt: edit.createdAt, date: edit.date }] : [])
+              ]
+            }
+          : current.accountSubscriptionDates,
+        reserveAccounts: patch.reserveAccounts ?? current.reserveAccounts
+      }))
+    }
+  })
   const claudeAccountUsage = indexAccountUsageObservations<ProviderRateLimits>(
     null,
     SEEDED_CLAUDE_ACCOUNTS.map((account, index) => ({
@@ -74,6 +123,8 @@ function AccountsSwitchFixture({ initialEnabled }: { initialEnabled: boolean }):
   }
   const model: AccountsPaneSectionModel = {
     settings,
+    reserveControl: controls?.reserveControl,
+    pausedAccounts: controls?.pausedAccounts,
     accountOrder: {
       value: order,
       save: enabled
@@ -134,7 +185,7 @@ function AccountsSwitchFixture({ initialEnabled }: { initialEnabled: boolean }):
 
   return (
     <div className="settings-view-shell bg-background p-8 text-foreground">
-      <div className="mx-auto max-w-[720px]">
+      <div className="@container/providers mx-auto max-w-[720px]">
         <SettingsSection
           id="accounts"
           title="AI provider accounts"
@@ -143,16 +194,35 @@ function AccountsSwitchFixture({ initialEnabled }: { initialEnabled: boolean }):
         >
           <SettingsSectionStack
             sections={[
-              <AutomaticAccountSwitchingSetting
-                key="automatic-switch"
-                label="Switch accounts automatically"
-                switching={{
-                  enabled,
-                  save: async (on) => {
-                    setEnabled(on)
-                  }
-                }}
-              />,
+              <SettingsGroup key="automatic-switch">
+                <AutomaticAccountSwitchingSetting
+                  label="Switch accounts automatically"
+                  switching={{
+                    reserveControl: controls?.reserveControl,
+                    enabled,
+                    strategy: controls?.strategy,
+                    subscriptionAvailable: controls?.subscriptionAvailable ?? false,
+                    externalUsageAvailable: controls?.externalUsageAvailable ?? false,
+                    weeklyResetAvailable: controls?.weeklyResetAvailable ?? false,
+                    fiveHour,
+                    weekly,
+                    saveThreshold: async (key, value) => {
+                      await new Promise((resolve) => setTimeout(resolve, 150))
+                      if (key === 'automaticAccountFiveHourPercent') {
+                        setFiveHour(value)
+                      } else {
+                        setWeekly(value)
+                      }
+                    },
+                    returnOnRecovery,
+                    saveReturn: async (on) => setReturn(on),
+                    saveStrategy: async (value) => controls?.saveStrategy(value),
+                    save: async (on) => {
+                      setEnabled(on)
+                    }
+                  }}
+                />
+              </SettingsGroup>,
               renderClaudeAccountsSection(model)
             ]}
           />
@@ -180,4 +250,24 @@ export const switchOff1024 = defineFixture({
 export const switchOn1024 = defineFixture({
   width: 1024,
   render: () => <AccountsSwitchFixture initialEnabled={true} />
+})
+
+export const fixedPriority = defineFixture({
+  width: 420,
+  render: () => <AccountsSwitchFixture initialEnabled initialStrategy="fixed" />
+})
+
+export const weeklyReset = defineFixture({
+  width: 420,
+  render: () => <AccountsSwitchFixture initialEnabled initialStrategy="weekly-reset" />
+})
+
+export const externalUsage = defineFixture({
+  width: 420,
+  render: () => <AccountsSwitchFixture initialEnabled initialStrategy="external-usage" />
+})
+
+export const subscriptionExpiry = defineFixture({
+  width: 420,
+  render: () => <AccountsSwitchFixture initialEnabled initialStrategy="subscription-expiry" />
 })

@@ -63,6 +63,7 @@ export class RateLimitService extends RateLimitServiceTargetUsageRead {
   setCodexFetchTarget(target?: CodexAccountSelectionTarget): void {
     const next = normalizeCodexAccountSelectionTarget(target)
     if (!this.isSameCodexTarget(this.codexFetchTarget, next)) {
+      this.codexExternalUsage?.interrupt()
       this.credentialChangeWatcher.clear('codex')
     }
     this.codexFetchTarget = next
@@ -283,6 +284,7 @@ export class RateLimitService extends RateLimitServiceTargetUsageRead {
     this.detachWindowListeners?.()
     this.detachWindowListeners = null
     this.mainWindow = null
+    this.codexExternalUsage?.stop()
     this.readingsStore?.stop()
   }
 

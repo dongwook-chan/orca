@@ -1,4 +1,6 @@
+import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
+import { writeFileAtomicallyIfUnchanged } from '../../../filesystem/atomic-file-publication'
 import {
   runCodexHookPassRequest,
   toTransportedError
@@ -20,6 +22,17 @@ export function handleCodexProjectTrustRequest(
 ): CodexProjectTrustWorkerResponse | Promise<CodexProjectTrustWorkerResponse> {
   try {
     switch (request.kind) {
+      case 'publishWindowCredential':
+        writeFileAtomicallyIfUnchanged(
+          join(request.home, 'auth.json'),
+          request.original,
+          request.refreshed,
+          {
+            mode: 0o600,
+            credential: true
+          }
+        )
+        return { id: request.id, ok: true }
       case 'hookPass':
         return runCodexHookPassRequest(request).then(
           (hookPass) => ({ id: request.id, ok: true, hookPass }),

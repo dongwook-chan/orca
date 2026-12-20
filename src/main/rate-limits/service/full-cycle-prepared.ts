@@ -3,13 +3,17 @@ import type { ClaudeRuntimeAuthPreparation } from '../../claude-accounts/runtime
 import type { GatedUsageProvider, InternalRateLimitState } from './service-types'
 import type { NormalizedClaudeAccountSelectionTarget } from '../../claude-accounts/selection/runtime-selection'
 import type { NormalizedCodexAccountSelectionTarget } from '../../../shared/agent-accounts/codex/codex-selection-lane'
-import type { ProviderRateLimits } from '../../../shared/agent-usage/rate-limits/rate-limit-types'
+import type {
+  ProviderRateLimits,
+  UsageReadingAccount
+} from '../../../shared/agent-usage/rate-limits/rate-limit-types'
 
 export type FetchAllCyclePrepared = {
   claudeTarget: NormalizedClaudeAccountSelectionTarget
   claudeGeneration: number
   claudeAuthPreparation: ClaudeRuntimeAuthPreparation | undefined
   claudeProvenance: string
+  observeCodex?: (reading: ProviderRateLimits | null, latest?: UsageReadingAccount) => Promise<void>
   codexTarget: NormalizedCodexAccountSelectionTarget
   previousState: InternalRateLimitState
   codexFetchGated: boolean

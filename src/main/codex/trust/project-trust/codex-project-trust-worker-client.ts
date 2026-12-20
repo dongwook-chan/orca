@@ -73,6 +73,14 @@ async function request(
   return response
 }
 
+export async function publishWindowCredentialOffMain(
+  home: string,
+  original: string,
+  refreshed: string
+): Promise<void> {
+  await request((id) => ({ id, kind: 'publishWindowCredential', home, original, refreshed }))
+}
+
 export type CodexHookPassOutcome = {
   config?: { value: boolean } | { error: Error }
   effects?: CodexHookPassEffects

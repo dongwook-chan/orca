@@ -18,6 +18,7 @@ import { prepareCodexAiVaultSessionResume } from '../../codex/history/resume/cod
 import { resolveHostCodexSessionSourceHome } from '../../codex/history/rollouts/codex-session-source-home'
 import { resolveHostAgentBaseEnvironment } from '../../runtime/agent-session/environment/structured-agent-shell-environment'
 import { isWslHostOrcadProcess } from '../../wsl/filesystem/wsl-guest-windows-drive-path'
+import { startAuthMaintenance } from '../auth-maintenance/start'
 import type { BackendServiceCleanup } from '../../backend/service-composition'
 
 type StructuredLaunchInput = {
@@ -74,6 +75,7 @@ export function createOrcadAccountServices(args: {
     services.rateLimits.stop()
     args.setClaudeStatusLineListener(null)
   })
+  startAuthMaintenance(store, services, args.registerCleanup)
   const { codexRuntimeHome } = services
   const prepareCodexHome = createCodexRuntimeHomeLaunchPreparation({
     getRuntimeHome: () => codexRuntimeHome,

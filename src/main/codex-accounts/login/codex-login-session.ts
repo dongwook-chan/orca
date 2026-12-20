@@ -8,8 +8,8 @@ import { resolveCodexCommandAsync } from '../../codex-cli/command'
 import { codexSpawnEnoent } from '../../codex-cli/windows-only-agent-cli'
 import { getSpawnArgsForWindows } from '../../../shared/shell/launch/windows-batch-spawn'
 import { runWslProcess } from '../../wsl/execution/wsl-runner'
-import { parseCodexLoginAuthUrl } from './codex-login-auth-url'
-import { DEVICE_AUTH_TIMEOUT_MS, parseCodexDeviceAuthPrompt } from './codex-device-auth-prompt'
+import { createCodexLoginOutput } from './codex-login-output'
+import { DEVICE_AUTH_TIMEOUT_MS } from './codex-device-auth-prompt'
 import { loginAuthChanged, readLoginAuthSnapshot } from './codex-login-auth-snapshot'
 import {
   buildWslCodexAvailabilityScript,
@@ -27,13 +27,50 @@ export type { CodexLoginChild, CodexLoginSpawnRequest }
 
 // Allow copied-link sign-ins to finish across browsers and password managers.
 const LOGIN_TIMEOUT_MS = 180_000
-const MAX_LOGIN_OUTPUT_CHARS = 4_000
 const WINDOWS_LOGIN_AUTH_POLL_INTERVAL_MS = 500
 const WINDOWS_LOGIN_POST_AUTH_EXIT_GRACE_MS = 5_000
 
-export async function runCodexLoginSession(
+export function runCodexLoginSession(
   managedHomePath: string,
   dependencies: CodexLoginSessionDependencies
+): Promise<void> {
+  return login(
+    managedHomePath,
+    dependencies,
+    readLoginAuthSnapshot,
+    createHostLoginSpawn,
+    assertWslCodexCliAvailable
+  )
+}
+
+// Staging has no existing login to protect, no interactive window and no Windows PID relay.
+export function runStagedCodexLogin(
+  home: string,
+  dependencies: CodexLoginSessionDependencies
+): Promise<void> {
+  if (process.platform !== 'linux' || !dependencies.privateStaging || parseWslUncPath(home)) {
+    throw new Error('Expected a private Linux login directory')
+  }
+  return login(
+    home,
+    dependencies,
+    () => undefined,
+    (path, device, command) => ({
+      command,
+      args: device ? ['login', '--device-auth'] : ['login'],
+      env: withCliRuntimeOnPath(command, { ...process.env, CODEX_HOME: path }),
+      codexCommand: command,
+      interactiveLogin: null
+    })
+  )
+}
+
+async function login(
+  managedHomePath: string,
+  dependencies: CodexLoginSessionDependencies,
+  snapshot: typeof readLoginAuthSnapshot,
+  hostSpawn: typeof createHostLoginSpawn,
+  checkWsl?: typeof assertWslCodexCliAvailable
 ): Promise<void> {
   let cancelSpawnedLogin: (() => boolean) | null = null
   let cancelled = false
@@ -46,33 +83,31 @@ export async function runCodexLoginSession(
     cancelled = true
     return true
   })
-  await runCodexLoginProcess(managedHomePath, dependencies, {
+  const cancellation: LoginCancellation = {
     isCancelled: () => cancelled,
     setSpawnedCancel: (cancel) => {
       cancelSpawnedLogin = cancel
     }
-  })
-}
-
-async function runCodexLoginProcess(
-  managedHomePath: string,
-  dependencies: CodexLoginSessionDependencies,
-  cancellation: LoginCancellation
-): Promise<void> {
+  }
   const wslInfo = parseWslUncPath(managedHomePath)
   const deviceAuth = dependencies.deviceAuth ?? null
   const loginTimeoutMs = deviceAuth ? DEVICE_AUTH_TIMEOUT_MS : LOGIN_TIMEOUT_MS
   let hostCodexCommand: string | null = null
   if (wslInfo) {
-    await assertWslCodexCliAvailable(wslInfo)
+    if (!checkWsl) {
+      throw new Error('Private recovery cannot access WSL')
+    }
+    await checkWsl(wslInfo)
   } else {
     hostCodexCommand = await resolveCodexCommandAsync()
   }
   // Reauthentication requires changed credential bytes; avoid pre-spawn UNC reads for WSL.
   const authJsonPath = join(managedHomePath, 'auth.json')
-  const initialAuthSnapshot = wslInfo ? null : readLoginAuthSnapshot(authJsonPath)
+  const initialAuthSnapshot = wslInfo ? null : snapshot(authJsonPath)
   const authenticated = () =>
-    !wslInfo && loginAuthChanged(initialAuthSnapshot, readLoginAuthSnapshot(authJsonPath))
+    !dependencies.privateStaging &&
+    !wslInfo &&
+    loginAuthChanged(initialAuthSnapshot, snapshot(authJsonPath))
   if (cancellation.isCancelled()) {
     throw new Error(CODEX_LOGIN_CANCELLED_MESSAGE)
   }
@@ -85,6 +120,7 @@ async function runCodexLoginProcess(
     return copyCodexLoginLink({
       command: wslInfo ? dependencies.wslCommand : (hostCodexCommand ?? 'codex'),
       home: managedHomePath,
+      privateStaging: dependencies.privateStaging,
       wsl: wslInfo,
       timeoutMs: loginTimeoutMs,
       cancellation,
@@ -107,7 +143,7 @@ async function runCodexLoginProcess(
           codexCommand: 'codex',
           interactiveLogin: null
         }
-      : createHostLoginSpawn(managedHomePath, deviceAuth !== null, hostCodexCommand ?? 'codex')
+      : hostSpawn(managedHomePath, deviceAuth !== null, hostCodexCommand ?? 'codex')
     const child = dependencies.spawn({
       command: spawnConfig.command,
       args: spawnConfig.args,
@@ -118,42 +154,7 @@ async function runCodexLoginProcess(
     })
 
     let settled = false
-    let output = ''
-    const appendOutput = (chunk: Buffer): void => {
-      output = `${output}${chunk.toString()}`
-      if (output.length > MAX_LOGIN_OUTPUT_CHARS) {
-        output = output.slice(-MAX_LOGIN_OUTPUT_CHARS)
-      }
-    }
-
-    // Browser link is on stderr, device-auth on stdout; per-stream buffers stop interleaving splits.
-    let publishedAuthUrl = false
-    const readLoginStream = (): ((chunk: Buffer) => void) => {
-      let text = ''
-      return (chunk) => {
-        appendOutput(chunk)
-        if (publishedAuthUrl) {
-          return
-        }
-        text = `${text}${chunk.toString()}`.slice(-MAX_LOGIN_OUTPUT_CHARS)
-        if (deviceAuth) {
-          const prompt = parseCodexDeviceAuthPrompt(text)
-          if (prompt) {
-            publishedAuthUrl = true
-            deviceAuth.onPrompt(prompt)
-          }
-          return
-        }
-        const authUrl = parseCodexLoginAuthUrl(text)
-        if (authUrl) {
-          publishedAuthUrl = true
-          dependencies.onAuthUrl(authUrl)
-          openAuthUrl?.(authUrl)
-        }
-      }
-    }
-    const [readStdout, readStderr] = [readLoginStream(), readLoginStream()]
-
+    const { readStdout, readStderr, diagnostic } = createCodexLoginOutput(dependencies, openAuthUrl)
     let timeout: ReturnType<typeof setTimeout> | null = null
     let authWatchInterval: ReturnType<typeof setInterval> | null = null
     let postAuthExitTimeout: ReturnType<typeof setTimeout> | null = null
@@ -256,11 +257,11 @@ async function runCodexLoginProcess(
       settle(() => {
         // A forced post-auth exit remains successful unless credentials are definitively absent.
         // An unreadable snapshot cannot revoke success and trigger destructive rollback.
-        if (code === 0 || (postAuthKillStarted && readLoginAuthSnapshot(authJsonPath) !== null)) {
+        if (code === 0 || (postAuthKillStarted && snapshot(authJsonPath) !== null)) {
           resolvePromise()
           return
         }
-        const trimmedOutput = output.trim()
+        const trimmedOutput = diagnostic()
         rejectPromise(
           new Error(
             trimmedOutput

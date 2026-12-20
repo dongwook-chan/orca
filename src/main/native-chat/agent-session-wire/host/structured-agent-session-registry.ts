@@ -2,6 +2,20 @@ import { sessionCrewChanges } from '../../../runtime/orchestration/crew/crew-cha
 import type { StructuredAgentSessionHost } from './structured-agent-session-host'
 
 let host: StructuredAgentSessionHost | null = null
+let hostRevision = 0
+
+export function idleCodexChatRevision(): string | undefined {
+  if (
+    host &&
+    (host.reads.hasRunningAgent('codex') ||
+      host.startingSessionIds().length ||
+      host.hasOpenChildWork())
+  ) {
+    return
+  }
+  return `${hostRevision}:${host?.workRevision ?? 0}`
+}
+
 let held = false
 let stopWatchingHost: (() => void) | null = null
 const heldListeners = new Set<(held: boolean) => void>()
@@ -38,6 +52,7 @@ export function setStructuredAgentSessionHost(next: StructuredAgentSessionHost |
   const changed = host !== next
   host = next
   if (changed) {
+    hostRevision++
     sessionCrewChanges.notify()
   }
   try {

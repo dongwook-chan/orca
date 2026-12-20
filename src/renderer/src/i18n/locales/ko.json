@@ -27912,6 +27912,27 @@
     "fullShort": "전체"
   },
   "accounts": {
+    "window": {
+      "all": "안 열린 5시간 창 모두 열기 ({{total}})",
+      "single": "5시간 창 열기",
+      "title": "5시간 창 열기 ({{total}})",
+      "cost": "{{host}}에서 아래 각 계정으로 짧은 요청을 보냅니다. 실제 Codex 한도가 소모됩니다. 활성 계정과 실행 중인 세션은 그대로 유지됩니다.",
+      "cancel": "취소",
+      "confirm": "요청 보내기",
+      "checking": "사용량 확인 중",
+      "sending": "요청 전송 중",
+      "verifying": "창 시작 확인 중",
+      "done": "5시간 창 열기 결과",
+      "confirmed": "시작 확인",
+      "unconfirmed": "응답 수신, 시작 미확인",
+      "skipped": "건너뜀",
+      "failed": "실패",
+      "lost": "결과를 받지 못했습니다. 다시 시도하기 전에 사용량을 새로고침하세요.",
+      "step": "{{stage}} ({{index}}/{{total}}) · {{account}}",
+      "dismiss": "닫기",
+      "search": "안 열린 5시간 창",
+      "idle": "아직 시작되지 않음"
+    },
     "wslAccountNotApplied": {
       "title": "{{distro}}에서 계정 선택이 적용되지 않았습니다",
       "description": "WSL의 Orca가 업데이트될 때까지 그곳의 에이전트는 배포판의 기본 Claude 및 Codex 계정을 사용합니다."

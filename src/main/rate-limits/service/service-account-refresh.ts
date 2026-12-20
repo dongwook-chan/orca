@@ -259,6 +259,7 @@ export abstract class RateLimitServiceAccountRefresh extends RateLimitServiceCur
     target: RateLimitRuntimeTarget
     codexHomePath: string | null
   }): Promise<CodexRateLimitResetResult> {
+    this.codexExternalUsage?.interrupt()
     const codexTarget = normalizeCodexAccountSelectionTarget(options.target)
     const codexHomePath = options.codexHomePath
     const scopedStateBeforeReset = await this.getState()

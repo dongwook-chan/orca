@@ -11,6 +11,7 @@ import {
   localGenerationLaneKey,
   setLocalGenerationCancelToken
 } from './source-control-generation-lanes'
+import { trackCodexGeneration } from './codex-generation-activity'
 import { runLocalSourceControlPlan } from './source-control-local-process'
 import { prepareSourceControlReadOnlyPlan } from '../policies/source-control-read-only-policy'
 import { SOURCE_CONTROL_GENERATION_TIMEOUT_MS } from './source-control-generation-limits'
@@ -173,24 +174,26 @@ function runCodexLocalPlanUnderHomeLock(
     publishResult({ success: false, error: 'Generation canceled.', canceled: true })
   }
   setLocalGenerationCancelToken(laneKey, queuedCancel)
-  const operationSettled = withCodexHomeProcessLock(
-    resolveCodexHomeProcessLockKeyForSpawnEnv(target.env, target.wslDistro, commandEnv),
-    async () => {
-      if (canceledWhileQueued) {
-        publishResult({ success: false, error: 'Generation canceled.', canceled: true })
-        return
-      }
-      const execution = await start()
-      try {
-        publishResult(await execution.result)
-      } catch (error) {
-        if (!resultPublished) {
-          rejectResult(error)
+  const operationSettled = trackCodexGeneration(() =>
+    withCodexHomeProcessLock(
+      resolveCodexHomeProcessLockKeyForSpawnEnv(target.env, target.wslDistro, commandEnv),
+      async () => {
+        if (canceledWhileQueued) {
+          publishResult({ success: false, error: 'Generation canceled.', canceled: true })
+          return
         }
-      } finally {
-        await execution.processClosed
+        const execution = await start()
+        try {
+          publishResult(await execution.result)
+        } catch (error) {
+          if (!resultPublished) {
+            rejectResult(error)
+          }
+        } finally {
+          await execution.processClosed
+        }
       }
-    }
+    )
   )
     .catch((error: unknown) => {
       if (!resultPublished) {
@@ -206,15 +209,17 @@ export function runCodexProcessWithHomeLock<T>(
   start: () => LocalProcessExecution<T>
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    void withCodexHomeProcessLock(lockKey, async () => {
-      const execution = start()
-      try {
-        resolve(await execution.result)
-      } catch (error) {
-        reject(error)
-      } finally {
-        await execution.processClosed
-      }
-    }).catch(reject)
+    void trackCodexGeneration(() =>
+      withCodexHomeProcessLock(lockKey, async () => {
+        const execution = start()
+        try {
+          resolve(await execution.result)
+        } catch (error) {
+          reject(error)
+        } finally {
+          await execution.processClosed
+        }
+      })
+    ).catch(reject)
   })
 }

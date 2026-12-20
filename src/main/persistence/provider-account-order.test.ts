@@ -15,6 +15,7 @@ import { buildRuntimeClientSettingsPatch } from '../runtime/client/settings/runt
 import {
   AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS,
   automaticAccountSwitchAfter,
+  hostAcceptsSettingWrite,
   projectHostOwnedSettings
 } from '../../shared/settings/host-owned-settings'
 import { closeTestStores, createStore, testState, writeDataFile } from './persistence-test-harness'
@@ -198,6 +199,232 @@ describe('provider account order', () => {
     const afterOptOut = projectHostOwnedSettings(optedIn.getSettings())
     expect(afterOptOut.experimentalAccountSwitching).toBe(false)
     expect(afterOptOut.hostSettingWrites).not.toContain('experimentalAccountSwitching')
+  })
+
+  it('persists only manual dates for the original login across host edits and restart', async () => {
+    const a = claude('a')
+    const b = claude('b')
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { claudeManagedAccounts: [a, b], codexManagedAccounts: [codex('a')] }
+    })
+    const store = createStore()
+    const row = { id: 'a', createdAt: 1, date: '2028-02-29' }
+    const edit = { provider: 'claude' as const, ...row }
+    store.updateSettings({
+      automaticAccountSwitchStrategy: 'subscription-expiry',
+      subscriptionDateEdit: edit
+    })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, id: 'b' } })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, provider: 'codex' } })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, id: 'b', date: null } })
+    store.updateSettings({ subscriptionDateEdit: { ...edit, date: '2028-02-31' } })
+    store.updateSettings({ accountSubscriptionDates: {}, automaticAccountWeeklyPercent: 80 })
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(reopened.getSettings()).toMatchObject({
+      automaticAccountSwitchStrategy: 'subscription-expiry',
+      accountSubscriptionDates: { claude: [row], codex: [row] }
+    })
+    reopened.updateSettings({ claudeManagedAccounts: [b] })
+    reopened.updateSettings({ claudeManagedAccounts: [{ ...a, createdAt: 2 }, b] })
+    reopened.updateSettings({ subscriptionDateEdit: edit })
+    expect(reopened.getSettings().accountSubscriptionDates).toEqual({ codex: [row] })
+    reopened.updateSettings({
+      codexManagedAccounts: [{ ...codex('a'), email: 'replacement@example.test' }]
+    })
+    expect(reopened.getSettings().accountSubscriptionDates).toEqual({})
+  })
+
+  it('merges reserve edits by account and rejects old generations after reopening', async () => {
+    const a = claude('a')
+    const b = claude('b')
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { claudeManagedAccounts: [a, b], codexManagedAccounts: [codex('a')] }
+    })
+    const store = createStore()
+    const row = { id: 'a', createdAt: 1, reserve: true }
+    const other = { ...row, id: 'b' }
+    expect(hostAcceptsSettingWrite({ automaticAccountSwitching: true }, 'reserveAccounts')).toBe(
+      false
+    )
+    expect(SettingsUpdate.safeParse({ confirmedAccountStops: {} }).success).toBe(false)
+    for (const raw of [
+      { unknown: [row] },
+      { codex: [row, row] },
+      { devin: [{ ...row, reserve: 'false' }] },
+      { claude: [{ ...row, id: ' ' }] }
+    ]) {
+      expect(SettingsUpdate.safeParse({ reserveAccounts: raw }).success).toBe(false)
+    }
+    for (const reserveAccounts of [{ claude: [row] }, { codex: [row] }, { claude: [other] }]) {
+      store.updateSettings({
+        reserveAccounts: SettingsUpdate.parse({ reserveAccounts }).reserveAccounts
+      })
+    }
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    reopened.updateSettings({ reserveAccounts: { claude: [{ ...row, createdAt: 999 }] } })
+    expect(projectHostOwnedSettings(reopened.getSettings()).reserveAccounts).toEqual({
+      claude: [row, other],
+      codex: [row]
+    })
+    reopened.updateSettings({ claudeManagedAccounts: [b] })
+    reopened.updateSettings({ claudeManagedAccounts: [{ ...a, createdAt: 2 }, b] })
+    reopened.updateSettings({ reserveAccounts: { claude: [row] } })
+    expect(reopened.getSettings().reserveAccounts).toEqual({ claude: [other], codex: [row] })
+    reopened.updateSettings({ reserveAccounts: { claude: [{ ...other, reserve: false }] } })
+    expect(reopened.getSettings().reserveAccounts).toEqual({ codex: [row] })
+  })
+
+  it('validates and independently clears early thresholds without reviving a displaced login', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { automaticAccountFiveHourPercent: '90', automaticAccountWeeklyPercent: 100 }
+    })
+    const store = createStore()
+    const off = { automaticAccountFiveHourPercent: null, automaticAccountWeeklyPercent: null }
+    expect(projectHostOwnedSettings(store.getSettings())).toMatchObject(off)
+    expect(
+      hostAcceptsSettingWrite({ automaticAccountSwitching: true }, 'automaticAccountWeeklyPercent')
+    ).toBe(false)
+    expect(SettingsUpdate.safeParse({ proactiveSwitchFloors: { claude: 7 } }).success).toBe(false)
+    for (const value of [0, -1, 100, 2.1, '89', Infinity]) {
+      expect(SettingsUpdate.safeParse({ automaticAccountFiveHourPercent: value }).success).toBe(
+        false
+      )
+    }
+    const thresholds = { automaticAccountFiveHourPercent: 91, automaticAccountWeeklyPercent: 73 }
+    const pendingAccountReturns = {
+      claude: {
+        activeId: 'b',
+        sources: [{ id: 'a', since: 123, buckets: ['all'], proactive: true as const }]
+      }
+    }
+    store.updateSettings({
+      ...thresholds,
+      automaticAccountSwitching: true,
+      automaticAccountReturn: true,
+      automaticAccountSwitchStrategy: 'fixed',
+      pendingAccountReturns,
+      proactiveSwitchFloors: { claude: 123 }
+    })
+    store.updateSettings({ automaticAccountWeeklyPercent: 0 })
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(reopened.getSettings()).toMatchObject({
+      ...thresholds,
+      pendingAccountReturns,
+      proactiveSwitchFloors: { claude: 123 }
+    })
+    reopened.updateSettings({ automaticAccountFiveHourPercent: null })
+    expect(reopened.getSettings().pendingAccountReturns?.claude).toBeUndefined()
+    expect(projectHostOwnedSettings(reopened.getSettings())).toMatchObject({
+      automaticAccountFiveHourPercent: null,
+      automaticAccountWeeklyPercent: 73
+    })
+    reopened.updateSettings({ automaticAccountWeeklyPercent: null })
+    await reopened.flushAsync()
+    await closeTestStores()
+    expect(projectHostOwnedSettings(createStore().getSettings())).toMatchObject(off)
+  })
+
+  it('keeps a return across restart but never revives it after an opt-out', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: {
+        claudeManagedAccounts: [claude('a'), claude('b')],
+        activeClaudeManagedAccountId: 'b'
+      }
+    })
+    const store = createStore()
+    expect(projectHostOwnedSettings(store.getSettings()).automaticAccountReturn).toBe(false)
+    expect(
+      hostAcceptsSettingWrite(
+        { hostSettingWrites: ['automaticAccountSwitchStrategy'] },
+        'automaticAccountReturn'
+      )
+    ).toBe(false)
+    const pendingAccountReturns = {
+      claude: { activeId: 'b', sources: [{ id: 'a', since: 123, buckets: ['session'] }] }
+    }
+    expect(SettingsUpdate.safeParse({ pendingAccountReturns }).success).toBe(false)
+    store.updateSettings({
+      automaticAccountSwitching: true,
+      automaticAccountSwitchStrategy: 'fixed',
+      automaticAccountReturn: true,
+      pendingAccountReturns
+    })
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(reopened.getSettings().pendingAccountReturns).toEqual(pendingAccountReturns)
+    expect(projectHostOwnedSettings(reopened.getSettings())).toMatchObject({
+      automaticAccountReturn: true
+    })
+    reopened.updateSettings({ automaticAccountReturn: false })
+    reopened.updateSettings({ automaticAccountReturn: true })
+    expect(reopened.getSettings().pendingAccountReturns?.claude).toBeUndefined()
+  })
+
+  it('clears a pending fixed return when weekly order is saved and reopened', async () => {
+    const store = createStore()
+    store.updateSettings({
+      automaticAccountSwitching: true,
+      automaticAccountSwitchStrategy: 'fixed',
+      automaticAccountReturn: true,
+      pendingAccountReturns: { codex: { activeId: 'b', sources: [{ id: 'a', since: 1 }] } }
+    })
+    const patch = SettingsUpdate.parse({ automaticAccountSwitchStrategy: 'weekly-reset' })
+    store.updateSettings(
+      buildRuntimeClientSettingsPatch(store.getSettings(), patch, process.platform)
+    )
+    expect(store.getSettings().pendingAccountReturns?.codex).toBeUndefined()
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = createStore()
+    expect(projectHostOwnedSettings(reopened.getSettings())).toMatchObject({
+      automaticAccountSwitchStrategy: 'weekly-reset',
+      supportsWeeklyResetOrder: true
+    })
+    expect(SettingsUpdate.safeParse({ supportsWeeklyResetOrder: true }).success).toBe(false)
+    reopened.updateSettings({ automaticAccountSwitchStrategy: 'fixed' })
+    expect(reopened.getSettings().pendingAccountReturns?.codex).toBeUndefined()
+  })
+
+  it('persists the host strategy independently of legacy switching opt-outs', async () => {
+    writeDataFile({
+      schemaVersion: 1,
+      settings: { automaticAccountSwitching: true, automaticAccountSwitchStrategy: 'invalid' }
+    })
+    const store = createStore()
+    expect(store.getSettings().automaticAccountSwitchStrategy).toBeUndefined()
+    expect(projectHostOwnedSettings(store.getSettings()).automaticAccountSwitchStrategy).toBe(
+      'rotation'
+    )
+    expect(SettingsUpdate.safeParse({ automaticAccountSwitchStrategy: 'invalid' }).success).toBe(
+      false
+    )
+    store.updateSettings({ automaticAccountSwitchStrategy: 'fixed' })
+    store.updateSettings(
+      buildRuntimeClientSettingsPatch(
+        store.getSettings(),
+        SettingsUpdate.parse({ experimentalAccountSwitching: false }),
+        process.platform
+      )
+    )
+    await store.flushAsync()
+    await closeTestStores()
+    const reopened = projectHostOwnedSettings(createStore().getSettings())
+    expect(reopened).toMatchObject({
+      automaticAccountSwitching: false,
+      automaticAccountSwitchStrategy: 'fixed'
+    })
+    expect(reopened.hostSettingWrites).toContain('automaticAccountSwitchStrategy')
   })
 
   it('turning automatic switching off dismisses the quota stops up to then, also once it is back on', () => {

@@ -156,7 +156,10 @@ export function codexAuthIsFresher(
   return compareCodexAuthFreshness(candidateAuthContents, baselineAuthContents) === 1
 }
 
-export function readCodexAuthIdentity(contents: string): CodexAuthIdentity | null {
+export function readCodexAuthIdentity(
+  contents: string,
+  options?: { rejectConflictingClaims: boolean }
+): CodexAuthIdentity | null {
   const raw = parseJsonRecord(contents)
   if (!raw) {
     return null
@@ -173,6 +176,18 @@ export function readCodexAuthIdentity(contents: string): CodexAuthIdentity | nul
     readStringClaim(tokens, 'account_id') ?? readStringClaim(tokens, 'accountId')
   )
 
+  if (options?.rejectConflictingClaims) {
+    const provider = tokenAccountId ?? readStringClaim(authClaims, 'chatgpt_account_id')
+    const email = readStringClaim(payload, 'email')
+    const profileEmail = readStringClaim(profileClaims, 'email')
+    if (
+      identityFieldsConflict(provider, readStringClaim(authClaims, 'chatgpt_account_id')) ||
+      identityFieldsConflict(provider, readStringClaim(payload, 'chatgpt_account_id')) ||
+      (email && profileEmail && email.toLowerCase() !== profileEmail.toLowerCase())
+    ) {
+      return null
+    }
+  }
   return {
     email: normalizeField(
       readStringClaim(payload, 'email') ?? readStringClaim(profileClaims, 'email')

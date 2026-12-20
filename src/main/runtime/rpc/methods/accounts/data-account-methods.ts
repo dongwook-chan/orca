@@ -1,3 +1,5 @@
+import { pruneSubscriptionDates } from '../../../../../shared/settings/subscription-dates'
+import { pruneReserves } from '../../../../../shared/settings/reserve-accounts'
 import {
   AddDataAccountParams,
   RemoveDataAccountParams,
@@ -44,7 +46,11 @@ export const DATA_ACCOUNT_METHODS = [
     name: 'accounts.removeData',
     ...notShared('accounts-admin'),
     params: RemoveDataAccountParams,
-    handler: async (params, { runtime }) =>
-      runtime.removeDataAccount(params.provider, params.accountId)
+    handler: async (params, { runtime }) => {
+      const state = await runtime.removeDataAccount(params.provider, params.accountId)
+      pruneReserves(runtime.requireStore?.(), params.provider, state.accounts)
+      pruneSubscriptionDates(runtime.requireStore?.(), params.provider, state.accounts)
+      return state
+    }
   })
 ]

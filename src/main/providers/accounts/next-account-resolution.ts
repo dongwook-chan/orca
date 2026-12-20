@@ -1,3 +1,5 @@
+import type { weeklyResetOrder } from './weekly-reset-order'
+import { isReserve } from '../../../shared/settings/reserve-accounts'
 import { join } from 'node:path'
 import * as order from '../../../shared/agent-accounts/next-account-in-order'
 import * as codec from '../../../shared/agent-accounts/account-cooldown-codec'
@@ -40,6 +42,8 @@ export type AccountCandidateSettings = Partial<
     | 'claudeManagedAccounts'
     | 'codexManagedAccounts'
     | 'providerAccountOrder'
+    | 'automaticAccountSwitchStrategy'
+    | 'reserveAccounts'
     | 'pausedAccounts'
     | 'managedAccountDisplayNames'
     | 'accountFallbackCooldowns'
@@ -111,11 +115,11 @@ export type NextHostAccountResolution =
   | { candidate: AccountCandidate }
   | {
       reason: AutomaticAccountSwitchSkipReason
-      /** Why each later account was passed over, for the log. */
+      /** Why each candidate was passed over, for the log. */
       skipped?: SkippedAccountCandidate[]
     }
 
-/** First later saved signed-in account in order that can open history and is not cooling down.
+/** First eligible saved signed-in account in order that can open history and is not cooling down.
  *  Accounts whose fresh reading shows room go first; unknown ones only when none has room. A spent
  *  window vetoes while fresh, or at any age until its known reset. A signed-out one vetoes until
  *  the account signs in again. */
@@ -127,6 +131,9 @@ export async function resolveNextHostAccount(input: {
   launchEnv: NodeJS.ProcessEnv
   activeAccount: { id: string | null; home: string; coveredBySystemDefault?: boolean }
   affectedChats: readonly RecoveryHistorySubject[]
+  useReserves?: boolean
+  priorityOrder?: ReturnType<typeof weeklyResetOrder>
+  recoveredIds?: ReadonlySet<string>
   skipHistoryCheck?: boolean
   now: number
   assertCurrent?: () => void
@@ -135,9 +142,14 @@ export async function resolveNextHostAccount(input: {
   const roster: readonly (ClaudeManagedAccount | CodexManagedAccount)[] =
     (provider === 'claude' ? settings.claudeManagedAccounts : settings.codexManagedAccounts) ?? []
   const ordered = normalizeProviderAccountOrder(roster, settings.providerAccountOrder?.[provider])
-  const candidates = order.accountsAfterInOrder(ordered, activeAccount.id)
+  const alternatives = order.accountSwitchCandidates(
+    ordered,
+    activeAccount.id,
+    settings.automaticAccountSwitchStrategy
+  )
+  const candidates = input.priorityOrder?.arrange(alternatives) ?? alternatives
   if (!candidates.length) {
-    return { reason: 'no-other-account' }
+    return { reason: alternatives.length ? 'could-not-check' : 'no-other-account' }
   }
   const paused = readPausedAccountIds(settings, provider)
   let history: Awaited<ReturnType<typeof readRecoveryHistory>> | undefined
@@ -208,8 +220,17 @@ export async function resolveNextHostAccount(input: {
     }
   }
 
+  let heldReserve = false
   for (const account of candidates) {
+    const reserve = isReserve(settings, provider, account)
+    if (reserve !== (input.useReserves === true && !input.recoveredIds)) {
+      heldReserve ||= reserve
+      continue
+    }
     input.assertCurrent?.()
+    if (input.recoveredIds && !input.recoveredIds.has(account.id)) {
+      continue
+    }
     const block = switchDestinationBlock(account, paused)
     if (block === 'other-runtime' || (provider === 'claude' && router === undefined)) {
       continue
@@ -230,7 +251,10 @@ export async function resolveNextHostAccount(input: {
             covered: false
           }
         : await readClaudeLogin?.(account)
-    if (!login) {
+    if (
+      !login ||
+      ((input.recoveredIds || input.useReserves || input.priorityOrder) && login.covered)
+    ) {
       skip(account, 'notSignedIn')
       continue
     }
@@ -265,7 +289,7 @@ export async function resolveNextHostAccount(input: {
       return picked
     }
   }
-  for (const { account, login, latest } of unknown) {
+  for (const { account, login, latest } of input.recoveredIds ? [] : unknown) {
     input.assertCurrent?.()
     const picked = await admit(account, login, latest)
     if (picked) {
@@ -273,7 +297,7 @@ export async function resolveNextHostAccount(input: {
     }
   }
   return {
-    reason: pickAutomaticSwitchSkipReason(flags),
+    reason: heldReserve ? 'reserve-held' : pickAutomaticSwitchSkipReason(flags),
     ...(skipped.length ? { skipped } : {})
   }
 }

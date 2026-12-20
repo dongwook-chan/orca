@@ -4,6 +4,7 @@ import type {
 } from '../../../shared/agent-accounts/managed-account-types'
 import {
   automaticAccountSwitchAfter,
+  usesRankedOrder,
   mergeAutomaticAccountSwitchHandledCuts,
   readAutomaticAccountSwitchHandledCuts,
   restoreAutomaticAccountSwitchProviderMap,
@@ -15,22 +16,11 @@ import type { GlobalSettings } from '../../../shared/settings/global-settings-ty
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 import type { AntigravityAccountVault } from '../../antigravity/native-account-store'
 import type { OrderedAccountProvider } from '../../../shared/agent-accounts/provider-account-order'
-import {
-  hasSwitchDestination,
-  switchDestinationBlock,
-  type SwitchDestinationAccount
-} from '../../../shared/agent-accounts/switch-destination'
 import { getRuntimeDesktopSurface } from '../../runtime/construction/runtime-desktop-surface'
 
 export type AccountSwitchSettings = ReturnType<RuntimeStore['getSettings']> &
-  Pick<
-    AutomaticAccountSwitchSettings,
-    | 'automaticAccountSwitching'
-    | 'accountCooldowns'
-    | 'accountFallbackCooldowns'
-    | 'automaticAccountSwitchHandledCuts'
-  > &
-  Partial<Pick<GlobalSettings, 'httpProxyUrl' | 'httpProxyBypassRules' | 'pausedAccounts'>>
+  AutomaticAccountSwitchSettings &
+  Partial<Pick<GlobalSettings, 'httpProxyUrl' | 'httpProxyBypassRules'>>
 
 export type ManagedAccountLane = {
   provider: OrderedAccountProvider
@@ -51,6 +41,14 @@ export function sameAutomaticSwitchSettings(
   }
   const shared =
     latest.automaticAccountSwitching === before.automaticAccountSwitching &&
+    (before.automaticAccountSwitchStrategy !== 'subscription-expiry' ||
+      latest.accountSubscriptionDates?.[provider] ===
+        before.accountSubscriptionDates?.[provider]) &&
+    latest.reserveAccounts?.[provider] === before.reserveAccounts?.[provider] &&
+    latest.confirmedAccountStops?.[provider] === before.confirmedAccountStops?.[provider] &&
+    latest.automaticAccountReturn === before.automaticAccountReturn &&
+    latest.pendingAccountReturns?.[provider] === before.pendingAccountReturns?.[provider] &&
+    latest.automaticAccountSwitchStrategy === before.automaticAccountSwitchStrategy &&
     automaticAccountSwitchAfter(latest, provider) ===
       automaticAccountSwitchAfter(before, provider) &&
     latest.accountCooldowns?.[provider] === before.accountCooldowns?.[provider] &&
@@ -65,6 +63,11 @@ export function sameAutomaticSwitchSettings(
     return shared
   }
   return (
+    (!usesRankedOrder(before, lane.provider) ||
+      (latest.automaticAccountFiveHourPercent === before.automaticAccountFiveHourPercent &&
+        latest.automaticAccountWeeklyPercent === before.automaticAccountWeeklyPercent &&
+        latest.proactiveSwitchFloors?.[lane.provider] ===
+          before.proactiveSwitchFloors?.[lane.provider])) &&
     lane.hostId(latest) === lane.hostId(before) &&
     lane.accounts(latest) === lane.accounts(before) &&
     latest.providerAccountOrder?.[lane.provider] === before.providerAccountOrder?.[lane.provider] &&
@@ -148,6 +151,7 @@ export const translateAutomaticSwitchText = (
 const translate = translateAutomaticSwitchText
 
 export type AutomaticAccountSwitchSkipReason =
+  | 'reserve-held'
   | 'no-other-account'
   | 'all-cooling-down'
   | 'all-paused'
@@ -175,17 +179,7 @@ export const pickAutomaticSwitchSkipReason = (flags: {
             ? 'not-signed-in'
             : 'no-other-account'
 
-export function otherHostAccountsSkipReason(
-  accounts: readonly SwitchDestinationAccount[],
-  activeId: string | null,
-  paused: ReadonlySet<string>
-): 'no-other-account' | 'all-paused' | undefined {
-  return hasSwitchDestination(accounts, activeId, paused)
-    ? undefined
-    : accounts.some((a) => a.id !== activeId && switchDestinationBlock(a, paused) === 'paused')
-      ? 'all-paused'
-      : 'no-other-account'
-}
+export { otherHostAccountsSkipReason } from './other-saved-account'
 
 export function automaticAccountSwitchReasonText(
   reason: AutomaticAccountSwitchSkipReason,
@@ -198,6 +192,12 @@ export function automaticAccountSwitchReasonText(
         'accounts.automaticSwitchReason.staysOnProfile',
         'This chat stays on {{from}}. New chats use {{to}}.',
         { from: profiles?.from ?? agent, to: profiles?.to ?? agent }
+      )
+    case 'reserve-held':
+      return translate(
+        'accounts.automaticSwitchReason.reserveHeld',
+        'Orca kept {{agent}} reserves on hold because it could not confirm that all regular accounts reached their limits.',
+        { agent }
       )
     case 'no-other-account':
       return translate(

@@ -1,3 +1,4 @@
+import { usesRankedOrder } from '../../../../shared/settings/host-owned-settings'
 import type {
   ClaudeManagedAccount,
   CodexManagedAccount
@@ -95,7 +96,12 @@ export function limitProjector(
   let agy: ReturnType<LimitUsage['cachedAntigravityAccounts']> | undefined
   return (scope: LimitScope, adapter: AutomaticSwitchAdapter) => {
     const provider = scopeProvider(scope)
-    const tuple: Primitive[] = [adapter.after()]
+    const tuple: Primitive[] = [
+      adapter.after(),
+      JSON.stringify(settings.reserveAccounts?.[provider]),
+      JSON.stringify(settings.confirmedAccountStops?.[provider]),
+      settings.automaticAccountSwitchStrategy
+    ]
     let next = Infinity
     const deadline = (at: number) => {
       if (at > now) {
@@ -137,6 +143,9 @@ export function limitProjector(
       const lane = provider
       const model = scope === 'fable' ? 'fableWeekly' : undefined
       const readings = readObserved(lane)
+      if (usesRankedOrder(settings, lane)) {
+        tuple.push(settings.automaticAccountFiveHourPercent, settings.automaticAccountWeeklyPercent)
+      }
       const selected = hostSelectionId(lane, settings)
       const system = latestAccountReading(readings, null)
       const target = (id: string | null) => {
