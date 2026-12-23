@@ -65,6 +65,7 @@ async function probeCodexSubscription(
       ? 'valid'
       : 'unknown'
   }
+  // A revoked login fails account/read itself; the caller matches the stored login to the account.
   if (
     response.kind === 'rpc-error' &&
     (/^failed to fetch codex rate limits: GET https:\/\/chatgpt\.com\/backend-api\/wham\/usage failed: 401\b/.test(

@@ -17,7 +17,13 @@ const refusal =
   'failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized'
 const replies = new Map<
   string,
-  { email: string; error?: string; cached?: boolean; duringUsage?: () => void }
+  {
+    email: string
+    error?: string
+    accountError?: string
+    cached?: boolean
+    duringUsage?: () => void
+  }
 >()
 vi.mock('../../../rate-limits/providers/codex/codex-app-server-spawn', () => ({
   runCodexAppServerProbe: async (...[options, run]: Parameters<typeof runCodexAppServerProbe>) => {
@@ -29,7 +35,10 @@ vi.mock('../../../rate-limits/providers/codex/codex-app-server-spawn', () => ({
       if (method === 'initialize') {
         emit(JSON.stringify({ id, result: {} }))
       } else if (method === 'account/read') {
-        emit(JSON.stringify({ id, result: { account: { type: 'chatgpt', email: reply.email } } }))
+        const body = reply.accountError
+          ? { error: { code: -32603, message: reply.accountError } }
+          : { result: { account: { type: 'chatgpt', email: reply.email } } }
+        emit(JSON.stringify({ id, ...body }))
       } else if (method === 'account/rateLimits/read') {
         reply.duringUsage?.()
         const body = reply.error
@@ -155,6 +164,27 @@ it('keeps one private incident per host login across concurrent scans, restart a
   if (process.platform !== 'win32') {
     expect((await stat(file)).mode & 0o777).toBe(0o600)
   }
+})
+
+it('reports a login whose revoked refresh token fails the account read, but not an unclear failure', async () => {
+  const { host, accounts } = await setup()
+  const monitor = createAuthMonitor(host)
+  const { managedHomePath, email } = accounts[1]
+  const failure = 'Your access token could not be refreshed'
+  replies.set(managedHomePath, {
+    email,
+    accountError: `${failure}. Please log out and sign in again.`
+  })
+  expect(await monitor.verify(inactive)).toBe('unknown')
+  replies.set(managedHomePath, {
+    email,
+    accountError: `${failure} because your refresh token was revoked. Please log out and sign in again.`
+  })
+  expect(await monitor.verify(inactive)).toBe('rejected')
+  expect(await monitor.openIncidents()).toMatchObject([inactive])
+  replies.set(managedHomePath, { email })
+  expect(await monitor.verify(inactive)).toBe('valid')
+  expect(await monitor.openIncidents()).toEqual([])
 })
 
 it('discards a rejection after a concurrent sign-in or cancellation and never replaces damaged history', async () => {

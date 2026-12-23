@@ -141,11 +141,7 @@ export function runCodexAppServerRequest(
           const initializing = message.id === initId && accountReadId === null
           if (requestId === null && (initializing || message.id === accountReadId)) {
             if (message.error) {
-              if (options.acceptAccount) {
-                settle({ kind: 'aborted' }, true)
-              } else {
-                settleRpcError(message.error)
-              }
+              settleRpcError(message.error)
               return
             }
             armRpcDeadline(options.rpcTimeoutMs)
