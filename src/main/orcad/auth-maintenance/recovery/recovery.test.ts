@@ -43,13 +43,14 @@ const next = createCodexAuthJson(email, 'org', 'fresh')
 const callback =
   'https://auth.openai.com/oauth/authorize?client_id=test&state=example&response_type=code&code_challenge=example&code_challenge_method=S256&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback'
 
-async function fixture(flow: 'device' | 'oauth' = 'device', restore = false) {
+async function fixture(flow: 'device' | 'oauth' = 'device', restore = false, useDefault = false) {
   const root = testState.userDataDir
   const home = createManagedAuth(root, 'local', previous)
   const path = join(home, 'auth.json')
   const config = join(root, 'config.json')
   const record = {
     ...identity,
+    ...(useDefault ? { profileId: 'DefaultProfile', openProfileWindow: true } : {}),
     flow,
     restore: restore ? { incidentId: incident.incidentId, detectedAt: 10 } : undefined
   }
@@ -63,6 +64,7 @@ async function fixture(flow: 'device' | 'oauth' = 'device', restore = false) {
   account.managedHomeRuntime = 'host'
   const store = createStore(createSettings({ codexManagedAccounts: [account] }))
   const verdicts: AuthVerdict[] = ['rejected', 'valid']
+  const problems: Record<string, string> = {}
   const effects = {
     verdicts,
     status: 'on',
@@ -73,6 +75,8 @@ async function fixture(flow: 'device' | 'oauth' = 'device', restore = false) {
     restores: 0,
     logins: 0,
     candidate: next,
+    problems,
+    closeDelayMs: 0,
     onGrant: () => {}
   }
   vi.doMock('@orca/process-host', async (original) => ({
@@ -89,13 +93,16 @@ async function fixture(flow: 'device' | 'oauth' = 'device', restore = false) {
         kill: () => emitter.emit('close', 1)
       })
       child.stdin.on('data', (line: Buffer) => {
-        const { id, action, enable } = JSON.parse(line.toString())
+        const { id, action, enable, config: browser, policy } = JSON.parse(line.toString())
         if (!effects.online) {
           child.emit('close', 73)
           return
         }
         let result: unknown
         if (action === 'init') {
+          expect(browser.profileId).toBe(useDefault ? 'DefaultProfile' : undefined)
+          expect(policy.missingProfileWindow).toBe(useDefault ? 'open-existing-profile' : 'defer')
+          expect(policy.openedProfileWindow).toBe('close-if-unchanged')
           result = { protocolVersion: 2 }
         } else if (action === 'open') {
           result = { opened: true }
@@ -113,7 +120,15 @@ async function fixture(flow: 'device' | 'oauth' = 'device', restore = false) {
         } else {
           throw new Error('Unexpected browser action')
         }
-        child.stdout.write(`${JSON.stringify({ id, result })}\n`)
+        const error = effects.problems[action]
+        const reply = () => {
+          child.stdout.write(`${JSON.stringify(error ? { id, error } : { id, result })}\n`)
+        }
+        if (action === 'close' && effects.closeDelayMs) {
+          setTimeout(reply, effects.closeDelayMs)
+        } else {
+          reply()
+        }
       })
       child.stdin.on('finish', () => child.emit('close', 0))
       return child
@@ -174,7 +189,15 @@ describe.runIf(process.platform === 'linux')('automatic Codex recovery', () => {
   afterEach(() => {
     vi.doUnmock('@orca/process-host')
     vi.doUnmock('../../../codex-accounts/login/codex-login-session')
+    vi.restoreAllMocks()
     teardownRuntimeHomeTest()
+  })
+
+  it('checks the explicitly selected default profile before OAuth login', async () => {
+    const { effects, restart } = await fixture('oauth', false, true)
+    effects.status = 'identity_unverified'
+    expect(await restart().recover(incident)).toBe('manual')
+    expect(effects.logins).toBe(0)
   })
 
   it.each(['device', 'oauth'] as const)(
@@ -324,6 +347,62 @@ describe.runIf(process.platform === 'linux')('automatic Codex recovery', () => {
     expect(await restart().recover(incident)).toBe('manual')
     expect(read()).toBe(previous)
     expect(effects.grants).toBe(1)
+  })
+
+  it('publishes a granted login even if Safari cannot confirm its tab closed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { effects, restart, read } = await fixture()
+    effects.problems.close = 'Safari profile window changed during inventory and was left open'
+    expect(await restart().recover(incident)).toBe('recovered')
+    expect(read()).toBe(next)
+    expect(effects.grants).toBe(1)
+    expect(warn).toHaveBeenCalledWith(
+      '[orcad] Could not close the Safari recovery tab.',
+      `Safari close failed. ${effects.problems.close}`
+    )
+  })
+
+  it('waits while Safari slowly retires the recovery window', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { effects, config } = await fixture()
+    const { withSafari } = await import('./safari')
+    const { configFrom } = await import('./state')
+    const settings = await configFrom(config)
+    effects.closeDelayMs = 20_000
+    vi.useFakeTimers()
+    try {
+      const status = withSafari(
+        settings,
+        settings.accounts[0],
+        new AbortController().signal,
+        (browser) => browser.check()
+      )
+      await vi.advanceTimersByTimeAsync(effects.closeDelayMs)
+      expect(await status).toBe('on')
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('names each distinct browser problem once and retries only an unavailable Mac', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { effects, restart } = await fixture()
+    const recovery = restart()
+    effects.verdicts = []
+    effects.problems.open = 'No unique or account-verified Safari profile window'
+    expect(await recovery.recover(incident)).toBe('manual')
+    expect(await recovery.recover(incident)).toBe('manual')
+    effects.online = false
+    expect(await recovery.recover(incident)).toBe('pending')
+    expect(warn.mock.calls).toEqual([
+      [
+        '[orcad] Codex recovery needs Safari attention.',
+        `Safari open failed. ${effects.problems.open}`
+      ],
+      ['[orcad] Codex recovery needs Safari attention.', 'Safari worker stopped during init']
+    ])
+    expect(effects.logins).toBe(0)
   })
 
   it('never reports an unverified replacement as recovered', async () => {

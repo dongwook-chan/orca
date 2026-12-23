@@ -32,12 +32,20 @@ account ID. For example, a private file might contain
 ```
 
 Pin all three IDs and the email to the existing managed account. Use the
-exact name of a running Safari profile with an existing signed-in window.
+exact name of a signed-in Safari profile. By default a missing window defers recovery.
+Set `"openProfileWindow": true` on a verified account to allow opening its existing
+profile in running Safari. The worker closes its new window only if unchanged.
+For the default profile also set `"profileId": "DefaultProfile"` and enable opening
+the window. Safari requires a fresh window for this profile because titles can
+be ambiguous. The worker checks the signed-in email before proceeding.
 Choose `device` only if device sign-in is already enabled. Choose `oauth` for
 normal browser authorization. Only this flow requests macctl's temporary
-loopback forwarding on port 1455. Neither flow enables device sign-in or
-accepts consent prompts. Password, login, MFA, consent, ambiguous account,
-unsupported browser state or identity mismatch require manual intervention.
+loopback forwarding on port 1455. Neither flow enables device sign-in. The
+worker continues the Codex consent page once, only if it names the registered
+account and no other, and continues Safari's HTTP warning only for this
+request's loopback callback. Password, login, MFA, other consent, ambiguous
+account, unsupported browser state or identity mismatch require manual
+intervention.
 Use Orca's existing interactive reauthentication for these cases.
 
 ## Invocation and recovery
@@ -57,6 +65,10 @@ for (const incident of unresolved) {
   // Keep the incident pending until the provider confirms recovery.
 }
 ```
+
+The server log names the Safari step that needs attention without including
+an identity or page content. A tab or window that Safari cannot close is
+reported and left open. It does not discard a login that already succeeded.
 
 The monitor supplies the initial rejection. Only a fresh second rejection
 authorizes the isolated login. A busy queue or unavailable Mac defers work.

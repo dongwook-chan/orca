@@ -8,7 +8,9 @@ const deviceUrl = 'https://auth.openai.com/codex/device'
 const policy = {
   protocolVersion: 2,
   browserStartup: 'reuse-running',
-  missingProfileWindow: 'defer',
+  profileWindowMethods: ['shortcut', 'file-menu', 'focused-shortcut'],
+  profileWindowWaitMs: 4000,
+  openedProfileWindow: 'close-if-unchanged',
   multipleProfileWindows: 'verify-account-before-inventory',
   commandTimeoutMs: 30_000,
   uiPollMs: 500,
@@ -52,6 +54,14 @@ export function grantCode(flow: Account['flow'], { url, userCode }: Prompt): str
 }
 
 export class SafariUnavailable extends Error {}
+// The worker replies with fixed phrases. It never includes page content or an identity.
+export class SafariIntervention extends Error {}
+
+export function reason(error: unknown): string {
+  return error instanceof SafariUnavailable || error instanceof SafariIntervention
+    ? error.message
+    : 'Unexpected Safari failure'
+}
 
 export type Safari = {
   check: () => Promise<unknown>
@@ -81,14 +91,14 @@ export async function withSafari<T>(
   })
   child.stderr.on('error', () => {})
   child.stderr.resume()
-  let initialized = false
   let id = 0
+  let step = 'start'
   let buffer = ''
   let closed = false
   let pending: ReturnType<typeof Promise.withResolvers<unknown>> | undefined
   const disconnected = () => {
     closed = true
-    pending?.reject(new SafariUnavailable())
+    pending?.reject(new SafariUnavailable(`Safari worker stopped during ${step}`))
   }
   const done = new Promise<number | null>((resolve) => {
     child.once('close', (code) => {
@@ -116,7 +126,7 @@ export async function withSafari<T>(
         throw new Error('Unexpected worker message')
       }
       if (message.error) {
-        pending.reject(new Error('Safari intervention required'))
+        pending.reject(new SafariIntervention(`Safari ${step} failed. ${message.error}`))
       } else {
         pending.resolve(message.result)
       }
@@ -133,10 +143,12 @@ export async function withSafari<T>(
   signal.addEventListener('abort', stop, { once: true })
   async function request(action: string, data: Record<string, unknown> = {}) {
     if (closed || pending) {
-      throw new SafariUnavailable()
+      throw new SafariUnavailable(`Safari worker unavailable for ${action}`)
     }
+    step = action
     pending = Promise.withResolvers<unknown>()
-    const timeout = setTimeout(stop, action === 'close' ? 5_000 : 75_000)
+    // Closing scans every open tab and can wait for Safari to retire the window.
+    const timeout = setTimeout(stop, 75_000)
     try {
       child.stdin.write(`${JSON.stringify({ id: ++id, action, ...data })}\n`)
       return await pending.promise
@@ -148,26 +160,37 @@ export async function withSafari<T>(
   async function finish() {
     signal.removeEventListener('abort', stop)
     child.stdin.end()
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5_000)
+    const timer = setTimeout(() => child.kill('SIGKILL'), 15_000)
     const code = await done
     clearTimeout(timer)
-    if (code !== 0 && !signal.aborted) {
-      if (!initialized) {
-        throw new SafariUnavailable()
+    if (code !== 0) {
+      throw new SafariUnavailable('Safari cleanup failed')
+    }
+  }
+  async function cleanup() {
+    try {
+      if (!closed && !pending) {
+        await request('close')
       }
-      throw new Error('Safari cleanup failed')
+    } finally {
+      await finish()
     }
   }
   const email = { expectedEmail: account.email }
+  let result: T
   try {
     const ready = await request('init', {
       config: {
         expectedHostname: config.expectedHostname,
         expectedUser: config.expectedUser,
         profile: account.profile,
+        profileId: account.profileId,
         browserCallback
       },
-      policy
+      policy: {
+        ...policy,
+        missingProfileWindow: account.openProfileWindow ? 'open-existing-profile' : 'defer'
+      }
     })
     if (
       !ready ||
@@ -177,24 +200,26 @@ export async function withSafari<T>(
     ) {
       throw new Error('Unexpected Safari protocol')
     }
-    initialized = true
     const opened = await request('open', email)
     if (!opened || typeof opened !== 'object' || !('opened' in opened) || opened.opened !== true) {
       throw new Error('Safari profile unavailable')
     }
-    return await task({
+    result = await task({
       check: () => request('recovery_switch', email),
       restore: () => request('device_code_sign_in', email),
       grant: (code) =>
         request(browserCallback ? 'grant_browser' : 'grant_device', { ...email, code })
     })
-  } finally {
-    try {
-      if (!closed && !pending) {
-        await request('close')
-      }
-    } finally {
-      await finish()
-    }
+  } catch (error) {
+    await cleanup().catch(() => {})
+    throw error
   }
+  // A tab left open must not discard a login that the provider already granted.
+  await cleanup().catch((error: unknown) => {
+    if (!signal.aborted) {
+      console.warn('[orcad] Could not close the Safari recovery tab.', reason(error))
+    }
+  })
+  signal.throwIfAborted()
+  return result
 }

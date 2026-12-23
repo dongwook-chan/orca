@@ -1,13 +1,23 @@
 // macctl evaluates these self-contained functions only in its tagged Safari tabs.
-export const devicePage = String.raw`({ email, code, selected, filled, submitted }) => {
+export const devicePage = String.raw`({ email, code, selected, consent, filled, submitted }) => {
   if (location.origin !== 'https://auth.openai.com' || document.readyState !== 'complete' || !document.body) return 'wait'
   const visible = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
   const all = selector => [...document.querySelectorAll(selector)].filter(visible)
   const title = document.title
   if (title.startsWith('Signed in to Codex')) return 'done'
+  const consentPage = title.startsWith('Sign in to Codex')
   if (all('input[type="email"],input[type="password"],input[autocomplete="one-time-code"],[role="alertdialog"]').length ||
-      /consent|challenge|mfa|password|verify/i.test(location.pathname) || title.startsWith('Sign in to Codex')) return 'manual'
+      /challenge|mfa|password|verif/i.test(location.pathname) ||
+      (/consent/i.test(location.pathname) && !consentPage)) return 'manual'
   const buttons = all('button').filter(b => !b.disabled)
+  const emails = document.body.innerText.toLowerCase().match(/[\w.+%-]+@[\w.-]+\.[a-z]{2,}/g) || []
+  const proceed = buttons.filter(b => b.innerText.trim() === 'Continue')
+  if (consentPage) {
+    if (consent) return 'wait'
+    if (!emails.length || emails.some(value => value !== email) || proceed.length !== 1) return 'manual'
+    proceed[0].click()
+    return 'consent'
+  }
   if (!selected && location.pathname === '/choose-an-account' && title.startsWith('Welcome back') &&
       document.body.innerText.toLowerCase().includes('codex')) {
     const choices = buttons.filter(b => b.innerText.toLowerCase().split(/\s+/).includes(email) ||
@@ -17,7 +27,6 @@ export const devicePage = String.raw`({ email, code, selected, filled, submitted
     return 'selected'
   }
   if (!code || submitted || !title.includes('grant access to Codex CLI')) return 'wait'
-  const emails = document.body.innerText.toLowerCase().match(/[\w.+%-]+@[\w.-]+\.[a-z]{2,}/g) || []
   if ((!selected && emails.length !== 1) || emails.some(value => value !== email)) return 'manual'
   const inputs = all('input[name^="character_"]')
   const value = code.replace('-', '')
@@ -30,7 +39,6 @@ export const devicePage = String.raw`({ email, code, selected, filled, submitted
     }
     return 'filled'
   }
-  const proceed = buttons.filter(b => b.innerText.trim() === 'Continue')
   if (inputs.map(x => x.value).join('') !== value || document.querySelector('[name="user_code"]')?.value !== code ||
       proceed.length !== 1) return 'manual'
   proceed[0].click()

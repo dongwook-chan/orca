@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { lock } from '../../../../shared/filesystem/file-lock'
 import { captureRecoveryLogin } from '../../../codex-accounts/login/codex-recovery-login'
 import type { AuthHost, AuthIncident, AuthMonitor, AuthRecovery, RecoveryResult } from '../contract'
-import { grantCode, SafariUnavailable, withSafari } from './safari'
+import { grantCode, reason, SafariIntervention, SafariUnavailable, withSafari } from './safari'
 import { configFrom, incidentKey, journal, recoveryDir, type Account } from './state'
 
 function registered(host: AuthHost, account: Account): boolean {
@@ -43,6 +43,22 @@ export async function pendingRestores(host: AuthHost): Promise<AuthIncident[]> {
 }
 
 export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRecovery {
+  let reported = ''
+  // Passes repeat every minute. Report each distinct browser problem once.
+  function report(error: unknown): void {
+    if (
+      host.signal.aborted ||
+      !(error instanceof SafariUnavailable || error instanceof SafariIntervention)
+    ) {
+      return
+    }
+    const message = reason(error)
+    if (message !== reported) {
+      reported = message
+      console.warn('[orcad] Codex recovery needs Safari attention.', message)
+    }
+  }
+
   async function run(incident?: AuthIncident): Promise<RecoveryResult> {
     const path = process.env.ORCA_AUTH_RECOVERY_CONFIG
     if (!path || process.platform !== 'linux' || (incident && incident.provider !== 'codex')) {
@@ -164,7 +180,7 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
           withSafari(config, account, loginSignal, async (browser) => {
             const status = await browser.check()
             if (status !== 'on' && !(status === 'off' && account.flow === 'oauth')) {
-              throw new Error('Manual sign-in required')
+              throw new SafariIntervention(`Manual sign-in required (${String(status)})`)
             }
             await checkConfig()
             await check()
@@ -177,7 +193,11 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
                 const code = grantCode(account.flow, prompt)
                 await checkConfig()
                 await check()
-                return (await browser.grant(code)) === true
+                const granted = await browser.grant(code)
+                if (granted !== true) {
+                  report(new SafariIntervention(`Sign-in not confirmed (${String(granted)})`))
+                }
+                return granted === true
               }
             )
             await checkConfig()
@@ -201,6 +221,7 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
       try {
         return await run(incident)
       } catch (error) {
+        report(error)
         if (
           error instanceof SafariUnavailable ||
           host.signal.aborted ||
@@ -214,7 +235,8 @@ export function createAuthRecovery(host: AuthHost, monitor: AuthMonitor): AuthRe
     async maintenance() {
       try {
         await run()
-      } catch {
+      } catch (error) {
+        report(error)
         // Leave the restore obligation intact until the worker confirms it on a later pass.
       }
     }

@@ -23,6 +23,8 @@ const Config = lazyZodSchema(() => {
         providerAccountId: id,
         workspaceAccountId: id,
         profile: name,
+        profileId: z.literal('DefaultProfile').optional(),
+        openProfileWindow: z.boolean().optional(),
         flow: z.enum(['device', 'oauth']),
         restore: z
           .strictObject({ incidentId: name, detectedAt: z.number().int().positive() })
