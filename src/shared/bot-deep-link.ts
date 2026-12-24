@@ -6,6 +6,8 @@ import {
   type ConnectorLinkSource
 } from './connectors/connector-return-link-url'
 import { CONNECTOR_SOURCES, type ConnectorSource } from './connectors/external-conversation-link'
+import type { OrcaSessionId } from './agent-session/identity/orca-session-address'
+import type { ExecutionHostId } from './execution-host/execution-host'
 
 /** `orca://bot/<botId>?conversation=<source>:<externalId>`, the "Open in Orca" link on bot thread posts; bare `orca://bot/<botId>` opens the bot's Home. `&botItem=<n>` opens that item instead. */
 export type BotDeepLink = {
@@ -31,6 +33,8 @@ export type BotAccessRequestDeepLink = { token: string }
 /** A pulled bot link: main focused its terminal, the renderer opens its chat, or it is gone. */
 export type BotDeepLinkOutcome =
   | { kind: 'chat'; workspaceId: string; sessionId: string; itemId?: string }
+  // A web address names only the chat; its host finds the workspace.
+  | { kind: 'hosted-chat'; hostId: ExecutionHostId; sessionId: OrcaSessionId }
   // `conversation`: this computer has no chat for the link's thread, so it may be another computer's bot.
   | { kind: 'home'; botId: string; conversation?: BotDeepLink['conversation'] }
   | { kind: 'missing' }

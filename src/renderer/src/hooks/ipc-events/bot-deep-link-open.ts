@@ -3,10 +3,12 @@ import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '../../store'
 import { activateAiVaultStructuredSession } from '@/lib/agent-session/open/activate-ai-vault-structured-session'
+import { openOrchestrationDispatch } from '@/lib/agent-session/open/open-agent-message-sender'
 import { findBotByWorkspace } from '@/components/bots/bot-workspace'
 import { readBots } from '@/lib/bot-catalog'
 import { routeBotOpen } from '@/lib/workspace/ownership/route-bot-open'
 import type { BotDeepLinkOutcome } from '../../../../shared/bot-deep-link'
+import { formatOrcaSessionAddress } from '../../../../shared/agent-session/identity/orca-session-address'
 import { openAccessRequestLink, openBotLinkHome, openBotLinkItem } from '@/lib/bot-link-open'
 import { logBotDeepLinkOutcome, logBotDeepLinkReceived } from '@/lib/bot-link-open-feedback'
 import { openBotShareLink } from '@/components/bots/sharing/bot-share-receive-open'
@@ -51,6 +53,9 @@ export function openBotLink(outcome: BotDeepLinkOutcome): void {
       (opened) => logBotDeepLinkOutcome('chat', opened ? 'opened' : 'failed', { sessionId }),
       (error: unknown) => logBotDeepLinkOutcome('chat', 'failed', { sessionId }, error)
     )
+  } else if (outcome.kind === 'hosted-chat') {
+    const { hostId, sessionId } = outcome
+    void openOrchestrationDispatch(formatOrcaSessionAddress(sessionId), '', botHostTarget(hostId))
   } else if (outcome.kind === 'home') {
     void openBotLinkHome(outcome.botId, outcome.conversation ?? null)
   } else if (outcome.kind === 'bot-item') {
