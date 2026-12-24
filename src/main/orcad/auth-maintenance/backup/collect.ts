@@ -49,7 +49,16 @@ export async function collect(
   const active = getSelectedCodexAccountIdForTarget(settings)
   type SavedAccount = ReturnType<typeof validateSnapshot>['codex'][number]
   const codex: (Omit<SavedAccount, 'auth'> & { auth: unknown })[] = []
-  for (const id of config.codex) {
+  const all = config.codex === 'all'
+  // One signed-out account must not stop the backup of the others.
+  const ids =
+    config.codex === 'all'
+      ? settings.codexManagedAccounts
+          .filter((account) => (account.managedHomeRuntime ?? 'host') === 'host')
+          .filter((account) => account.signedOutAt == null)
+          .map((account) => account.id)
+      : config.codex
+  for (const id of ids) {
     signal.throwIfAborted()
     const accounts = settings.codexManagedAccounts.filter((account) => account.id === id)
     const [account] = accounts
@@ -73,20 +82,31 @@ export async function collect(
         return readAt(dir, LINKED_MANAGED_HOME_MARKER, 256, false)
       })
       requireSafe(marker.toString().trim() === id)
-      const value = json(await readAt(dir, 'auth.json', credentialLimit))
-      requireSafe(
+      const bytes = await readAt(dir, 'auth.json', credentialLimit).catch((error) => {
+        if (!all || !missing(error)) {
+          throw error
+        }
+        return null
+      })
+      const value = bytes && json(bytes)
+      const usable =
         isCodexSubscriptionAuth(value) &&
-          codexAuthMatchesManagedAccount(JSON.stringify(value), account, null)
-      )
-      return value
+        codexAuthMatchesManagedAccount(JSON.stringify(value), account, null)
+      requireSafe(usable || all)
+      return usable ? value : null
     })
+    if (!auth) {
+      continue
+    }
     const { email, providerAccountId, workspaceAccountId } = account
     codex.push({ id, email, providerAccountId, workspaceAccountId, auth })
   }
   const antigravity = config.antigravity && (await readNative(home, config.antigravity))
+  // Keep the last good copy instead of publishing an empty one.
+  requireSafe(codex.length > 0 || antigravity !== null)
   const data = validateSnapshot({
     format: 'orca-auth-v1',
-    activeCodex: active && config.codex.includes(active) ? active : null,
+    activeCodex: codex.find((account) => account.id === active)?.id ?? null,
     codex,
     antigravity
   })

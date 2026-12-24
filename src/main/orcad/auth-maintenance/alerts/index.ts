@@ -13,6 +13,7 @@ import {
   TelegramBotApiClient
 } from '../../../telegram/telegram-bot-api'
 import { writeAtomicStateFile } from '../../../telegram/telegram-state-file'
+import { getManagedAccountDisplayName } from '../../../../shared/agent-accounts/managed-account-display-names'
 import type { AuthAlerts, AuthHost, AuthIncident, AuthMonitor } from '../contract'
 
 type AlertKind = Parameters<AuthAlerts['notify']>[1]
@@ -35,10 +36,20 @@ function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
-function message(incident: AuthIncident, kind: AlertKind): string {
+// The owner must be able to tell which login to renew. The full address stays out of Telegram.
+function accountName(host: AuthHost, { accountId }: AuthIncident): string {
+  const settings = host.store.getSettings()
+  const email = settings.codexManagedAccounts.find((account) => account.id === accountId)?.email
+  return (
+    getManagedAccountDisplayName(settings.managedAccountDisplayNames, 'codex', accountId) ??
+    (email?.split('@')[0] || `#${digest(accountId).slice(0, 10)}`)
+  )
+}
+
+function message(host: AuthHost, incident: AuthIncident, kind: AlertKind): string {
   const account =
     incident.provider === 'codex'
-      ? `Codex 계정 #${digest(incident.accountId).slice(0, 10)}`
+      ? `Codex 계정 ${accountName(host, incident)}`
       : 'Antigravity 기본 계정'
   const kst = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Asia/Seoul',
@@ -157,7 +168,7 @@ export function createAuthAlerts(host: AuthHost, monitor: AuthMonitor): AuthAler
         chatId: config.ownerUserId,
         chatType: 'private',
         messageThreadId: config.messageThreadId,
-        text: message(incident, kind),
+        text: message(host, incident, kind),
         signal: host.signal
       })
       if (

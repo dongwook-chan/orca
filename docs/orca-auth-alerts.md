@@ -32,4 +32,4 @@ export ORCA_AUTH_ALERTS_CONFIG="$HOME/.config/orca-private/alerts.json"
 - 보안 설정 원복을 확인하지 못하면 즉시 `await alerts.notify(incident, 'restore-required')`를 호출합니다. 인증 해소와 무관하게 원복 확인까지 재시도합니다.
 - 현재 미해결인 장애에 한해 `await alerts.notify(incident, 'unresolved')`를 호출합니다. 최초 거절 후 10분부터 매 시도 `monitor.verify`로 다시 확인합니다. 미확정이면 보류하며 성공 판정이면 해당 장애의 지연 알림을 닫습니다. 해결 또는 등록 해제된 장애는 목록에서 제외하고 재발 시 새 ID를 발급합니다.
 
-계정은 Codex 관리 계정 ID를 UTF-8로 SHA-256 해시한 앞 10자리(16진수) 또는 Antigravity 기본 계정으로 표시합니다. 시간은 한국 표준시입니다. 프로필의 `stateDir/alerts`에는 장애 ID와 종류를 해시한 파일명으로 성공 또는 해소 시각만 원자적으로 저장합니다. 정상 재시작 후 같은 알림은 다시 보내지 않습니다. Telegram이 수락한 뒤 응답 유실이나 기록 전 강제 종료가 발생하면 재시도에서 중복될 수 있습니다.
+Codex 계정은 Orca에서 지정한 표시 이름으로, 없으면 이메일의 `@` 앞부분으로 표시합니다. 이미 삭제된 계정은 관리 계정 ID를 UTF-8로 SHA-256 해시한 앞 10자리(16진수)로 표시합니다. 전체 이메일 주소는 보내지 않습니다. Antigravity는 기본 계정으로 표시합니다. 시간은 한국 표준시입니다. 프로필의 `stateDir/alerts`에는 장애 ID와 종류를 해시한 파일명으로 성공 또는 해소 시각만 원자적으로 저장합니다. 정상 재시작 후 같은 알림은 다시 보내지 않습니다. Telegram이 수락한 뒤 응답 유실이나 기록 전 강제 종료가 발생하면 재시도에서 중복될 수 있습니다.

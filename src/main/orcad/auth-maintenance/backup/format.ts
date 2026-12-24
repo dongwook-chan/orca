@@ -35,12 +35,13 @@ export const configSchema = lazyZodSchema(() =>
         .array(z.string().regex(/^age1[ac-hj-np-z02-9]{58}$/))
         .min(1)
         .max(8),
-      codex: z.array(id).max(64),
+      codex: z.union([z.literal('all'), z.array(id).max(64)]),
       antigravity: native.nullable()
     })
     .refine(
-      (c) =>
-        (c.codex.length > 0 || c.antigravity !== null) && new Set(c.codex).size === c.codex.length
+      ({ codex, antigravity }) =>
+        codex === 'all' ||
+        ((codex.length > 0 || antigravity !== null) && new Set(codex).size === codex.length)
     )
 )
 

@@ -32,6 +32,13 @@ managed account IDs and the expected email of the single active agy login.
 }
 ```
 
+Set `codex` to `"all"` to back up every signed-in host account and follow
+later additions and removals without editing this file. Accounts that are
+signed out, have lost their login file, use an API key or hold a login of
+another identity are then left out so that the others stay backed up. An empty
+snapshot is never published. A list of IDs is strict instead: any account
+that cannot be read stops the backup.
+
 Use `[]` for no Codex accounts or `null` for no Antigravity login. At least
 one selection is required. Up to 64 Codex accounts and eight native age
 recipients are supported. Every recipient can decrypt the entire snapshot.
@@ -59,8 +66,9 @@ Only host managed Codex subscription logins from marked homes and the active
 Antigravity native file slot under `~/.gemini/antigravity-cli` are eligible.
 Keyring, WSL, custom login roots, system Codex and saved agy vault entries
 are outside this scope. Use regular, owner-only login files and owner-controlled
-directories without symlinks or group/other write access. Missing, signed-out,
-changed during collection, oversized or mismatched selections stop publication.
+directories without symlinks or group/other write access. Files that are unsafe,
+oversized or changed during collection stop publication, as do missing,
+signed-out or mismatched accounts that were selected by ID.
 The credential limit is 64 KiB each and the encrypted file limit is 960 KiB.
 
 ## Verify or extract offline

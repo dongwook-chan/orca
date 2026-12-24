@@ -22,7 +22,13 @@ let root: string
 let path: string
 let host: AuthHost
 let controller: AbortController
-let accounts: { id: string; lastAuthenticatedAt: number; managedHomeRuntime?: string }[]
+let accounts: {
+  id: string
+  email?: string
+  lastAuthenticatedAt: number
+  managedHomeRuntime?: string
+}[]
+let managedAccountDisplayNames: { codex: Record<string, string> } | undefined
 let monitor: AuthMonitor
 let requests: string[]
 let reply: () => Response
@@ -44,7 +50,10 @@ describe.skipIf(process.platform === 'win32')('private orcad authentication aler
     vi.spyOn(Date, 'now').mockReturnValue(incident.detectedAt + 600_000)
     controller = new AbortController()
     accounts = [{ id: incident.accountId, lastAuthenticatedAt: incident.detectedAt - 10 }]
-    const store = { getSettings: () => ({ codexManagedAccounts: accounts }) }
+    managedAccountDisplayNames = undefined
+    const store = {
+      getSettings: () => ({ codexManagedAccounts: accounts, managedAccountDisplayNames })
+    }
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only the synthetic account inventory is reachable in this test.
     host = { stateDir: root, signal: controller.signal, store } as unknown as AuthHost
     monitor = { scan: async () => [], verify: async () => 'rejected' }
@@ -102,6 +111,22 @@ describe.skipIf(process.platform === 'win32')('private orcad authentication aler
     }
     await restarted.notify({ ...incident, incidentId: 'next' }, 'rejected')
     expect(requests).toHaveLength(4)
+  })
+
+  it('names the login to renew without its full address and keeps naming a removed one', async () => {
+    const notify = createAuthAlerts(host, monitor).notify
+    const sent = () => String(JSON.parse(requests.at(-1) ?? '{}').text)
+    accounts[0].email = 'renew.me@private.invalid'
+    await notify(incident, 'rejected')
+    expect(sent()).toContain('Codex 계정 renew.me\n')
+    expect(sent()).not.toContain('private.invalid')
+    managedAccountDisplayNames = { codex: { [incident.accountId]: '업무용' } }
+    await notify({ ...incident, incidentId: 'renamed' }, 'rejected')
+    expect(sent()).toContain('Codex 계정 업무용\n')
+    managedAccountDisplayNames = undefined
+    accounts = []
+    await notify({ ...incident, incidentId: 'removed' }, 'restore-required')
+    expect(sent()).toMatch(/Codex 계정 #[0-9a-f]{10}\n/)
   })
 
   it('only sends after a fresh rejection and keeps a confirmed resolution closed', async () => {

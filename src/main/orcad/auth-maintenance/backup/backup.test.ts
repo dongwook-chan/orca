@@ -216,6 +216,38 @@ describe.runIf(canRun)('Linux encrypted login backup', () => {
     expect(state.uploads).toBe(2)
   })
 
+  it('keeps backing up every other account when one signs out, loses its login or is removed', async () => {
+    const { codexManagedAccounts, ...settings } = host.store.getSettings()
+    host.store.getSettings = () => ({ ...settings, codexManagedAccounts })
+    const secondHome = join(root, 'profile', 'codex-accounts', 'second', 'home')
+    await mkdir(secondHome, { recursive: true, mode: 0o700 })
+    await writeFile(join(secondHome, '.orca-managed-home'), 'second', { mode: 0o600 })
+    await save(join(secondHome, 'auth.json'), { tokens })
+    const second = { ...codexManagedAccounts[0], id: 'second', managedHomePath: secondHome }
+    codexManagedAccounts.push(second)
+    await save(configPath, { ...config, codex: 'all', antigravity: null })
+    const service = createAuthBackup(host, remote.request)
+    const count = async () => {
+      await service.run()
+      const file = join(root, fileName)
+      await writeFile(file, remote.state.bytes, { mode: 0o600 })
+      return (await restoreAuthBackup({ identity, file, verifyOnly: true })).codex
+    }
+    expect(await count()).toBe(2)
+    second.signedOutAt = 1
+    expect(await count()).toBe(1)
+    delete second.signedOutAt
+    expect(await count()).toBe(2)
+    await rm(join(secondHome, 'auth.json'))
+    expect(await count()).toBe(1)
+    codexManagedAccounts.pop()
+    expect(await count()).toBe(1)
+    const { uploads } = remote.state
+    await rm(join(home, 'auth.json'))
+    await expect(service.run()).rejects.toThrow()
+    expect(remote.state.uploads).toBe(uploads)
+  })
+
   it('refuses unsafe, incomplete or misattributed sources before contacting GitHub', async () => {
     const service = createAuthBackup(host, remote.request)
     await chmod(configPath, 0o644)
