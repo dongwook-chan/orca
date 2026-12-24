@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import { join } from 'node:path'
 import process from 'node:process'
 import { ORCAD_CLI_PACKAGE_FILENAME } from '../../../shared/remote-runtime/orcad-distribution/orcad-artifacts'
@@ -61,6 +62,8 @@ export function stampOrcadAppVersion(installRoot: () => string = resolveOrcadIns
 }
 
 export function installOrcadHostAdapters(): void {
+  // Node gives up on each address after 250 ms, less than one round trip to a distant service.
+  setDefaultAutoSelectFamilyAttemptTimeout(2_000)
   enableOsTrustForOrcaRequests()
   stampOrcadAppVersion()
   setAppEnvironment(createNodeAppEnvironment())
