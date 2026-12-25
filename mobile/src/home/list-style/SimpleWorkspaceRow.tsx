@@ -6,7 +6,6 @@ import type { WorktreeStatus } from '../../../../src/shared/worktree/row-display
 import { AgentAgedPressable, AgentRelativeTime } from '../../agents/presentation/AgentRelativeTime'
 import { AgentSpinner } from '../../agents/presentation/AgentSpinner'
 import { FailedLabel } from '../../components/feedback/FailedLabel'
-import { MobileAgentIcon } from '../../components/icons/MobileAgentIcon'
 import { LIST_LEADING_SLOT } from '../../components/list/ListRow'
 import { SwipeRowActions } from '../../components/list/SwipeRowActions'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -30,7 +29,6 @@ import type {
 import { workspaceActivityAt } from './simple-workspace-fold'
 import { LINEAGE_STEP, LineageRail } from './LineageRail'
 
-const MAX_FACES = 3
 // Deeper lineage steps stop growing.
 const MAX_LINEAGE_STEPS = 2
 
@@ -73,17 +71,8 @@ export const SimpleWorkspaceRow = memo(function SimpleWorkspaceRow(props: {
   const sleeping = status !== null && !isWorktreeActive(item)
   const name = item.displayName || item.repo
   const prState = item.linkedPR?.state ?? ''
-  // Newest first: the right side shows each kind of agent once, the second line names the latest chat.
+  // Newest first: the second line names the latest chat.
   const agents = [...(item.agents ?? [])].sort((a, b) => b.updatedAt - a.updatedAt)
-  const agentKinds = [
-    ...new Map(
-      agents.flatMap((agent) =>
-        agent.agentType
-          ? [[agent.agentType, { paneKey: agent.paneKey, agentType: agent.agentType }]]
-          : []
-      )
-    ).values()
-  ]
   const latest = agents[0]
   const latestTitle = latest ? agentListTitle(latest) : null
   const session =
@@ -225,30 +214,7 @@ export const SimpleWorkspaceRow = memo(function SimpleWorkspaceRow(props: {
                   </View>
                 ) : null}
                 <View style={styles.spacer} />
-                {failed ? (
-                  <FailedLabel />
-                ) : agentKinds.length > 0 ? (
-                  <View style={styles.faces}>
-                    {agentKinds.slice(0, MAX_FACES).map((agent, index) => (
-                      <View
-                        key={agent.paneKey}
-                        style={[
-                          styles.face,
-                          props.onBase && styles.cellOnBase,
-                          item.isActive && styles.cellActive,
-                          index > 0 && styles.faceStacked
-                        ]}
-                      >
-                        <View style={styles.toned}>
-                          <MobileAgentIcon agentId={agent.agentType} size={14} />
-                        </View>
-                      </View>
-                    ))}
-                    {agentKinds.length > MAX_FACES ? (
-                      <Text style={styles.more}>+{agentKinds.length - MAX_FACES}</Text>
-                    ) : null}
-                  </View>
-                ) : null}
+                {failed ? <FailedLabel /> : null}
               </View>
               {session || where || health || at !== null ? (
                 <View style={styles.whereLine}>
@@ -267,7 +233,6 @@ export const SimpleWorkspaceRow = memo(function SimpleWorkspaceRow(props: {
                       {session || where ? ` · ${health}` : health}
                     </Text>
                   ) : null}
-                  {/* Under the agent marks, so the right edge scans for recency. */}
                   {at !== null ? <AgentRelativeTime at={at} style={styles.when} /> : null}
                 </View>
               ) : null}
@@ -346,17 +311,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   titleUnread: { fontWeight: '500' },
   spacer: { flex: 1, minWidth: spacing.sm },
-  faces: { flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
-  face: {
-    width: 16,
-    height: 16,
-    borderRadius: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.groupedPage
-  },
-  faceStacked: { marginLeft: -3 },
-  more: { ...type.meta, marginLeft: 4, color: colors.textMuted },
   pr: { flexDirection: 'row', alignItems: 'center', gap: 1, flexShrink: 0 },
   prNumber: { ...type.meta, fontWeight: '500' },
   where: { ...type.rowSubtitle, color: colors.textMuted },
@@ -373,8 +327,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
     flexShrink: 0,
     color: colors.textMuted
   },
-  // Brand colour, toned down so a column of marks doesn't shout.
-  toned: { opacity: 0.55 },
   children: {
     flexDirection: 'row',
     alignItems: 'center',
