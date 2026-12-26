@@ -407,6 +407,15 @@
     }
   },
   "app": {
+    "webAccess": {
+      "signIn": "Cloudflare sign-in required. Some features may be unavailable.",
+      "denied": "Access denied. Check your account permissions.",
+      "offline": "You are offline. Check your internet connection.",
+      "server": "The Orca server or gateway is unavailable.",
+      "unreachable": "Could not check your Orca connection.",
+      "authenticate": "Sign in again",
+      "retry": "Retry"
+    },
     "saving": {
       "delayedTitle": "Profile storage is taking longer than usual",
       "delayedDescription": "Further saves may be delayed while this operation finishes."

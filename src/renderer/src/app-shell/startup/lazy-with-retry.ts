@@ -1,3 +1,9 @@
+import {
+  checkWebAccess,
+  currentAccessState,
+  waitForWebSignIn,
+  webAccessEnabled
+} from '@/lib/web-access-session'
 import { createLazyMount, type LazyMount } from './lazy-mount'
 import {
   createElement,
@@ -109,6 +115,18 @@ export async function loadChunkWithRetry<T>(
         }
       }
     }
+  }
+
+  if (webAccessEnabled() && (await checkWebAccess()) !== 'ready') {
+    await waitForWebSignIn()
+    if (currentAccessState() === 'ready' && canRecover?.() !== false) {
+      try {
+        return await factory()
+      } catch (error) {
+        throw containedChunkFailure(error, reloadKey)
+      }
+    }
+    throw containedChunkFailure(lastError, reloadKey)
   }
 
   const failureMessage = lastError instanceof Error ? lastError.message : String(lastError)

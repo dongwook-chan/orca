@@ -3,6 +3,8 @@ import '../assets/renderer.css'
 import { Suspense, useMemo, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import ReactDOM from 'react-dom/client'
+import { WebAccessNotice } from './WebAccessNotice'
+import { webAccessEnabled } from '@/lib/web-access-session'
 import WebConnect from './pairing/WebConnect'
 import { RecoverableRenderErrorBoundary } from '../components/error-boundaries/RecoverableRenderErrorBoundary'
 import {
@@ -112,6 +114,7 @@ void initWebDeviceKeySupport()
   .finally(() => {
     ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
       <I18nProvider>
+        {webAccessEnabled() && <WebAccessNotice />}
         <WebRootBoundary />
       </I18nProvider>
     )

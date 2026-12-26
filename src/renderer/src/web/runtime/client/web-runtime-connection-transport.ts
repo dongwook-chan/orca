@@ -1,3 +1,4 @@
+import { checkWebAccess } from '@/lib/web-access-session'
 import type { PairedRuntimeConnection } from '../../../../../shared/remote-runtime/pairing/paired-runtime-connection'
 import { withReconnectJitter } from '../../../../../shared/network/reconnect-jitter'
 import { WebRuntimeConnectionHeartbeat } from './web-runtime-connection-heartbeat'
@@ -174,6 +175,7 @@ export class WebRuntimeConnectionTransport {
       this.setState(this.state === 'auth-failed' ? 'auth-failed' : 'disconnected')
       return
     }
+    void checkWebAccess()
     this.setState('disconnected')
     this.scheduleReconnect()
   }
