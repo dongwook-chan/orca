@@ -313,7 +313,7 @@ export class StructuredAgentSessionStatusFeed {
   }
   readChildWork = (sessionId: string): AgentChildWorkView[] | undefined =>
     this.readChildSafe(sessionId, () => this.ownership.readChildWork(sessionId), undefined)
-  childWorkOpen = (sessionId: string, filter?: 'non-agent'): boolean =>
+  childWorkOpen = (sessionId: string, filter?: 'non-agent' | 'non-agent-except-command'): boolean =>
     this.ownership.childWorkOpen(sessionId, filter)
   captureChildWorkStops = (sessionId: string, handleIds: readonly string[]) =>
     this.ownership.captureChildWorkStops(sessionId, handleIds)

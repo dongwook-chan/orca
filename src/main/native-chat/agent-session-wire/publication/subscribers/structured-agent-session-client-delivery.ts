@@ -9,7 +9,6 @@ import { createStructuredAgentSessionCommandReads } from '../../options/structur
 import type { AgentJournalRenderItem } from '../../../../../shared/agent-session/journal/agent-session-journal-types'
 import { AgentSessionRefusalError } from '../../../../../shared/agent-session/failures/agent-session-wire-refusals'
 import type { AgentChildWorkEvidence } from '../../../../../shared/agent-status/child-work/agent-status-child-work-evidence'
-import type { AgentChildWorkView } from '../../../../../shared/agent-status/child-work/agent-status-child-work-view'
 import type { SqlAgentSessionJournal as AgentSessionJournal } from '../../../agent-session-journal/journal-sql-store'
 import type { SubscriberFieldHooks } from './agent-session-subscriber-frame-fields'
 import { AgentSessionSubscribers } from './structured-agent-session-subscribers'
@@ -183,12 +182,12 @@ export class StructuredAgentSessionClientDelivery {
     return p?.stopping === true && p.state.summary.status === 'working'
   }
 
-  readChildWork = (sessionId: string): AgentChildWorkView[] | undefined =>
-    this.statusFeed.readChildWork(sessionId)
+  readChildWork = (sessionId: string) => this.statusFeed.readChildWork(sessionId)
 
   readCommandDetail = (id: string, child: string) => this.statusFeed.readCommandDetail(id, child)
 
-  childWorkOpen = (id: string, filter?: 'non-agent') => this.statusFeed.childWorkOpen(id, filter)
+  childWorkOpen: StructuredAgentSessionStatusFeed['childWorkOpen'] = (...args) =>
+    this.statusFeed.childWorkOpen(...args)
 
   captureChildWorkStops = (id: string, handleIds: readonly string[]): CapturedChildWorkStops =>
     this.statusFeed.captureChildWorkStops(id, handleIds)

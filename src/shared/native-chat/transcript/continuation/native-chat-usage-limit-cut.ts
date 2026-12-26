@@ -15,6 +15,8 @@ import { findInNativeChatTurn, latestNativeChatTurnSinceRequest } from './native
 export const NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE =
   'Continue where you left off. Retry with the same models you were using, including for subagents.'
 
+export const CODEX_SWITCH_CONTINUE_MESSAGE = `${NATIVE_CHAT_USAGE_LIMIT_CONTINUE_MESSAGE} Previous command handles may be unavailable. Check existing processes, logs and saved results first. Verify the remote state before retrying an upload or any other action that could be duplicated. If the outcome is unclear, do not repeat the action.`
+
 /** The limit a row reports, when it is a usage-limit row. */
 export function nativeChatUsageLimitOfRow(
   item: AgentJournalRenderItem

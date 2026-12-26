@@ -76,16 +76,19 @@ export class StructuredAgentSessionOpenChildWork {
     this.sessions.delete(sessionId)
   }
 
-  hasOpen(sessionId: string, filter?: 'non-agent'): boolean {
+  hasOpen(sessionId: string, filter?: 'non-agent' | 'non-agent-except-command'): boolean {
     const open = this.sessions.get(sessionId)?.open
     if (!open || open.size === 0) {
       return false
     }
-    if (filter !== 'non-agent') {
+    if (!filter) {
       return true
     }
     for (const child of open.values()) {
-      if (!isAgentChildWorkKind(child.kind)) {
+      if (
+        !isAgentChildWorkKind(child.kind) &&
+        !(filter === 'non-agent-except-command' && child.kind === 'command')
+      ) {
         return true
       }
     }

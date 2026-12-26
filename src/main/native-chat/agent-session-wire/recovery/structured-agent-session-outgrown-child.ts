@@ -1,5 +1,6 @@
 // Replace an outgrown child only when its provider needs acquisition to apply the current choice.
 
+import { CODEX_SWITCH_CONTINUE_MESSAGE } from '../../../../shared/native-chat/transcript/continuation/native-chat-usage-limit-cut'
 import type {
   AgentJournalMessageItem,
   AgentJournalSubmission
@@ -257,12 +258,23 @@ export async function retireOutgrownStructuredAgentSessionChild(
       deps.launchAuthSwitched
     ))
   const canDropNonAgentChildWork = switchedSpentAccount && isPersonSend(deps.next)
+  const opener = facts.nextMessage?.blocks[0]
+  const skipCommands =
+    reason === 'usage-limit' &&
+    deps.next?.origin === 'host' &&
+    child.accountHome != null &&
+    'variable' in child.accountHome &&
+    child.accountHome.variable === 'CODEX_HOME' &&
+    /^\d{13}-[0-9a-f]{32}$/.test(deps.next.clientMessageId) &&
+    opener?.type === 'text' &&
+    opener.text === CODEX_SWITCH_CONTINUE_MESSAGE
   const unchanged = unchangedStructuredAgentSessionChild(session, child)
   const work = await deps.work.currentWork()
   const childWorkBlocks = () =>
     !switchedSpentAccount
       ? deps.work.childWorkOpen()
-      : !canDropNonAgentChildWork && (deps.work.nonAgentChildWorkOpen ?? deps.work.childWorkOpen)()
+      : !canDropNonAgentChildWork &&
+        (deps.work.nonAgentChildWorkOpen ?? deps.work.childWorkOpen)(skipCommands)
   const owes = () =>
     structuredAgentSessionChildHasOpenWork(
       { ...deps.work, childWorkOpen: childWorkBlocks },

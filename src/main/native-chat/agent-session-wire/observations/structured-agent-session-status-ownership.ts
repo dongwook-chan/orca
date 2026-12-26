@@ -279,7 +279,7 @@ export class StructuredAgentSessionStatusOwnership {
     }
   }
 
-  childWorkOpen(sessionId: string, filter?: 'non-agent'): boolean {
+  childWorkOpen(sessionId: string, filter?: 'non-agent' | 'non-agent-except-command'): boolean {
     return this.open.hasOpen(sessionId, filter)
   }
 

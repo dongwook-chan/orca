@@ -101,6 +101,11 @@ export async function sendUsageLimitContinue(args: {
   }
   try {
     const mutation = await usageLimitContinueMutation({
+      codexAccountSwitch:
+        !cut.signedOut &&
+        !cut.switchOnly &&
+        holds.isSwitchedMove(id, cut) &&
+        deps.host.store.getRecord(id)?.provider === 'codex',
       sessionId: id,
       cut: args.switched ? { ...cut, resetFromSwitch: true } : cut,
       at,

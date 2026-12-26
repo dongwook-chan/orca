@@ -143,8 +143,7 @@ export class UsageLimitAccountHolds {
             ? home
             : movedTo
         // The agent that hit the limit keeps its account while its work is open: no send replaces it.
-        const failedFence = limited.signedOut?.fence ?? limited.fence
-        if (movedTo && (await this.cutAgentHasOpenWork(id, failedFence))) {
+        if (movedTo && (await this.cutAgentHasOpenWork(id, limited))) {
           home = hit.home ?? home
           movedTo = null
           savedMove = null
@@ -194,9 +193,9 @@ export class UsageLimitAccountHolds {
   attributionBinding = (id: string) => this.bindings.get(id)
   moveBlocked = async (id: string, cut: HostUsageLimitCut) =>
     this.movedSince.get(id)?.cut === switchFreeIdentity(cut) &&
-    (await this.cutAgentHasOpenWork(id, cut.signedOut?.fence ?? cut.fence))
-  private cutAgentHasOpenWork = async (id: string, fence: number | undefined) =>
-    fence !== undefined && (await this.agentHasOpenWork?.(id, fence).catch(() => true)) === true
+    (await this.cutAgentHasOpenWork(id, cut))
+  private cutAgentHasOpenWork = async (id: string, cut: Omit<HostUsageLimitCut, 'chain'>) =>
+    (await this.agentHasOpenWork?.(id, cut).catch(() => true)) === true
   bindingHolds(id: string, host: AttributionHost, binding?: UsageLimitAttributionBinding) {
     const holds = usageLimitAttributionBindingHolds(id, host, binding)
     if (!holds) {
