@@ -140,7 +140,8 @@ async function resolveInClickedWorkspace(
     }
     throw error
   }
-  return inPlace.openTarget?.kind === 'absolute-file' && grantServesInPlace(inPlace.openTarget)
+  return inPlace.openTarget?.kind === 'absolute-file' &&
+    grantServesInPlace(inPlace.openTarget, inPlace.openTarget.absolutePath)
     ? inPlace
     : holder
 }

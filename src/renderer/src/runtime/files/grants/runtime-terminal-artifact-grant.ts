@@ -13,7 +13,11 @@ import { RuntimeRpcCallError } from '../../rpc/calls/runtime-rpc-result'
 import { readIpcErrorMessage } from '@/runtime/errors/ipc-error'
 import { toRuntimeWorktreeSelector } from '../../rpc/targets/runtime-worktree-selector'
 import { captureRuntimeEnvironmentRequestRevision } from '../../rpc/environment-revisions/runtime-environment-revision'
+import { filePreviewForPath } from '../../../../../shared/file-preview/file-preview-kind'
 import { isRenewableTerminalFileGrantRefusal } from '../../../../../shared/file-access/terminal-file-grant-refusal'
+
+// An SVG is an image that is edited as text, so the text limits apply to it.
+const SVG_MIME_TYPE = 'image/svg+xml'
 
 export type TerminalArtifactGrantTarget = {
   target: RuntimeClientTarget & { kind: 'environment' }
@@ -151,14 +155,21 @@ export function hostOpensGrantedFilesInPlace(environmentId: string): Promise<boo
 
 /**
  * Whether a grant can stand in for the workspace holding its file: it saves only small text in one
- * request, while the holder stages large saves and writes bytes editors' edits.
+ * request, while the holder stages large saves and writes bytes editors' edits. Audio, video, images
+ * and PDFs are only viewed, and a grant pages or streams those at any size.
  */
-export function grantServesInPlace(grant: { byteLength?: number; binary?: true }): boolean {
-  return (
-    grant.byteLength !== undefined &&
-    grant.byteLength <= TERMINAL_ARTIFACT_IN_PLACE_MAX_BYTES &&
-    !grant.binary
-  )
+export function grantServesInPlace(
+  grant: { byteLength?: number; binary?: true },
+  absolutePath: string
+): boolean {
+  if (grant.byteLength === undefined) {
+    return false
+  }
+  const preview = filePreviewForPath(absolutePath)
+  if (preview && preview.mimeType !== SVG_MIME_TYPE) {
+    return true
+  }
+  return grant.byteLength <= TERMINAL_ARTIFACT_IN_PLACE_MAX_BYTES && !grant.binary
 }
 
 /** The host's refusal to grant outside its SSH workspaces; any other failure may be transient. */

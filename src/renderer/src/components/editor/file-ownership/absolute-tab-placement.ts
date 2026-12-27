@@ -64,7 +64,7 @@ export async function placeAbsoluteTab(
     if (await hostOpensGrantedFilesInPlace(readTarget.environmentId)) {
       try {
         const granted = await grantHere(args.readTarget, worktreeId, tab.filePath)
-        if (grantServesInPlace(granted)) {
+        if (grantServesInPlace(granted, tab.filePath)) {
           return granted
         }
       } catch (error) {
