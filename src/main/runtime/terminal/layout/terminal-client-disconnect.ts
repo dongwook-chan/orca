@@ -1,5 +1,6 @@
 import { OrcaRuntimeWithHasRecentTerminalOutputPath } from '../output/terminal-output-path'
 import type { RuntimeTerminalDriverState } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
+import { runtimeMediaStreams } from '../../files/runtime-media-streams'
 import type { RuntimeFileCommandSurface } from '../../construction/runtime-file-command-surface'
 
 export abstract class OrcaRuntimeWithOnClientDisconnected extends OrcaRuntimeWithHasRecentTerminalOutputPath {
@@ -15,6 +16,7 @@ export abstract class OrcaRuntimeWithOnClientDisconnected extends OrcaRuntimeWit
 
   onClientDisconnected(clientId: string): void {
     this.revokeTerminalFileGrantsForClient(clientId)
+    runtimeMediaStreams.releaseClient(clientId)
 
     // The fallback loop below restores these in place of their cancelled timers.
     const cancelledRestorePtyIds = new Set<string>()
