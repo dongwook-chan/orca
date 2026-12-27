@@ -2,7 +2,7 @@ import type {
   RuntimeMobileSessionTabGroup,
   RuntimeMobileSessionTabsResult
 } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
-import type { TabGroup } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
+import type { Tab, TabGroup } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { TerminalTab } from '../../../../../shared/workspace-layout/terminal-tab-types'
 import type { MirroredAgentTab, MirroredBrowserTab, MirroredEditorTab } from '../state'
 import type { RuntimeMobileSessionTerminalClientTab } from '../../../../../shared/remote-runtime/session-graph/runtime-mobile-session-tab-contracts'
@@ -290,5 +290,23 @@ export function placeUngroupedLinkedChats(
   return groups.map((group) => {
     const additions = additionsByGroup.get(group.id)
     return additions ? { ...group, tabOrder: [...group.tabOrder, ...additions] } : group
+  })
+}
+
+/** Keep each client's splits and relative order within the pinned and unpinned runs. */
+export function placePinnedTabsFirst(
+  groups: TabGroup[] | null,
+  tabs: readonly Tab[] | null
+): TabGroup[] | null {
+  if (!groups || !tabs?.some((tab) => tab.isPinned)) {
+    return groups
+  }
+  const pinned = new Set(tabs.filter((tab) => tab.isPinned).map((tab) => tab.id))
+  return groups.map((group) => {
+    const front = group.tabOrder.filter((id) => pinned.has(id))
+    if (front.every((id, index) => group.tabOrder[index] === id)) {
+      return group
+    }
+    return { ...group, tabOrder: [...front, ...group.tabOrder.filter((id) => !pinned.has(id))] }
   })
 }

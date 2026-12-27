@@ -11,6 +11,7 @@ import {
   buildMirroredHostGroups,
   collectHostPredecessors,
   placeUngroupedLinkedChats,
+  placePinnedTabsFirst,
   retainClientPlacedMirroredTabs
 } from '../placement/layout-groups'
 import { sanitizeRecentTabIds, pushRecentTabId } from './state-equality-core'
@@ -152,7 +153,7 @@ export function prepareWebSessionTabsSnapshotGroups(
         isWebSessionBrowserPlacementGroupReserved({ worktreeId, groupId })
     })
   })()
-  const nextGroups = (() => {
+  const placedGroups = (() => {
     if (clientOwnedPlacement) {
       return clientOwnedPlacement.groups
     }
@@ -231,6 +232,7 @@ export function prepareWebSessionTabsSnapshotGroups(
     )
   })()
 
+  const nextGroups = placePinnedTabsFirst(placedGroups, nextUnifiedTabs)
   const nextTabBarOrder = (() => {
     const current = state.tabBarOrderByWorktree[worktreeId] ?? []
     const validTabBarIds = new Set([

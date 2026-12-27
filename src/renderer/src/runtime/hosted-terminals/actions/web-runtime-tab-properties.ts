@@ -1,3 +1,4 @@
+import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../../../lib/workspace/ownership/worktree-runtime-owner'
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import { runtimeEnvironmentIdUnlessTwin } from '../../../lib/workspace/ownership/resolve-owner'
 import { useAppStore } from '../../../store/index'
@@ -18,27 +19,36 @@ export function setWebRuntimeTabProps(args: {
   tabId: string
   color?: string | null
   isPinned?: boolean
+  pinOwner?: { environmentId: string; requireMapping: boolean }
   viewMode?: 'terminal' | 'chat'
   customTitle?: string | null
 }): boolean {
-  const environmentId = runtimeEnvironmentIdUnlessTwin(
-    useAppStore.getState(),
-    args.worktreeId,
-    'push tab props to its host'
-  )
-  if (!environmentId || !isWebRuntimeSessionActive(environmentId)) {
+  const state = useAppStore.getState()
+  const environmentId = args.pinOwner
+    ? runtimeEnvironmentIdOrLocalUnlessTwin(state, args.worktreeId)
+    : runtimeEnvironmentIdUnlessTwin(state, args.worktreeId, 'push tab props to its host')
+  if (
+    !environmentId ||
+    !isWebRuntimeSessionActive(environmentId) ||
+    (args.pinOwner && args.pinOwner.environmentId !== environmentId)
+  ) {
     return false
   }
   const callEnvironment = captureRuntimeEnvironmentCall(environmentId)
   void import('../../web-session-tabs-sync/identity/tracking-mappings')
-    .then(({ resolveHostSessionTabIdForWebSessionTab }) => {
+    .then(async ({ resolveHostSessionTabIdForWebSessionTab }) => {
+      const mapped = resolveHostSessionTabIdForWebSessionTab({
+        environmentId,
+        worktreeId: args.worktreeId,
+        tabId: args.tabId
+      })
+      if (!mapped && args.pinOwner?.requireMapping) {
+        return
+      }
       const hostTabId =
-        resolveHostSessionTabIdForWebSessionTab({
-          environmentId,
-          worktreeId: args.worktreeId,
-          tabId: args.tabId
-        }) ?? (isWebTerminalSurfaceTabId(args.tabId) ? toHostSessionTabId(args.tabId) : args.tabId)
-      return callEnvironment({
+        mapped ??
+        (isWebTerminalSurfaceTabId(args.tabId) ? toHostSessionTabId(args.tabId) : args.tabId)
+      const response = await callEnvironment({
         method: 'session.tabs.setTabProps',
         params: {
           worktree: toRuntimeWorktreeSelector(args.worktreeId),
@@ -50,8 +60,6 @@ export function setWebRuntimeTabProps(args: {
         },
         timeoutMs: 15_000
       })
-    })
-    .then((response) => {
       unwrapRuntimeRpcResult(response as RuntimeRpcResponse<{ updated: true }>)
     })
     .catch((error) => {

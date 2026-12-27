@@ -20,20 +20,25 @@ export function patchTerminalTabRow(
   return { tabsByWorktree: replaceTabBuckets(tabsByWorktree, [[location.worktreeId, nextTabs]]) }
 }
 
-// Mirror terminal pins so reconnect/peers retain them; dynamic import avoids a static store-to-runtime dependency.
+// Only the host's session tabs have a shared pin. A local view may have an unrelated id.
 export function mirrorTabPinnedToHost(state: AppState, tabId: string, isPinned: boolean): void {
   const found = findTabAndWorktree(state.unifiedTabsByWorktree, tabId)
-  // Why: only terminal tab pins are persisted host-side today (browser/editor in #5729); skip the RPC for other types.
-  if (
-    !found ||
-    found.tab.contentType !== 'terminal' ||
-    !runtimeEnvironmentIdOrLocalUnlessTwin(state, found.worktreeId)
-  ) {
+  if (!found) {
     return
   }
-  const worktreeId = found.worktreeId
+  const { worktreeId, tab } = found
+  const environmentId = runtimeEnvironmentIdOrLocalUnlessTwin(state, worktreeId)
+  if (!environmentId) {
+    return
+  }
   void import('@/runtime/hosted-terminals/actions/web-runtime-tab-properties').then(
-    ({ setWebRuntimeTabProps }) => setWebRuntimeTabProps({ worktreeId, tabId, isPinned })
+    ({ setWebRuntimeTabProps }) =>
+      setWebRuntimeTabProps({
+        worktreeId,
+        tabId,
+        isPinned,
+        pinOwner: { environmentId, requireMapping: tab.contentType !== 'terminal' }
+      })
   )
 }
 
