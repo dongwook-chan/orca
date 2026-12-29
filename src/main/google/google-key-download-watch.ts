@@ -61,10 +61,12 @@ export function observeFolderForGoogleKeyFiles(
   let queued = 0
   let queue: Promise<void> = Promise.resolve()
   let watcher: ReturnType<typeof watch> | null = null
+  let poll: ReturnType<typeof setTimeout> | undefined
   const close = (): void => {
     if (!closed) {
       closed = true
       signal.removeEventListener('abort', close)
+      clearTimeout(poll)
       watcher?.close()
       watcher = null
       seen.clear()
@@ -170,6 +172,34 @@ export function observeFolderForGoogleKeyFiles(
     watcher?.close()
     watcher = null
     deliver({ ok: false, message: unwatchableDownloadsMessage(), unwatchable: true })
+  }
+  if (process.platform === 'darwin') {
+    // fs.watch opens Downloads synchronously. A pending macOS privacy prompt can
+    // otherwise freeze every RPC on a remote host. Keep only one scan in flight.
+    const scanDownloads = async (): Promise<void> => {
+      const names = await readdir(folder).catch(() => null)
+      if (closed || signal.aborted) {
+        return
+      }
+      if (!names) {
+        failUnwatchable()
+        return
+      }
+      for (const name of names) {
+        if (closed || signal.aborted) {
+          return
+        }
+        if (GOOGLE_KEY_FILE_NAME.test(name)) {
+          await check(name).catch(() => {})
+        }
+      }
+      if (!closed && !signal.aborted) {
+        poll = setTimeout(() => void scanDownloads(), 1_000)
+        poll.unref()
+      }
+    }
+    void scanDownloads()
+    return close
   }
   try {
     watcher = watch(folder, (kind, name) => {
