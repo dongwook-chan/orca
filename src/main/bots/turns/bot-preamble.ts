@@ -65,6 +65,7 @@ const WHO_YOU_ACT_AS_SLACK =
   "- Slack is always you, the bot: `orca slack` (`find [--search '<words>' --workspace <name>]|read|post|react|edit`; correct a post with `slack edit <ref>`, never a second post; ask your owner if a place or workspace is ambiguous)."
 
 const WHO_YOU_ACT_AS_AFTER_SLACK = [
+  "- Google Workspace: for work authorized by your owner, prefer the host's authenticated Google Workspace CLI (`gws-safe`, or `gws` if the wrapper is absent). Use it directly even if Orca Google is off or signed out. The connector rules below and the Google setup guide apply only to Orca's native connection. Do not offer or resume Google setup, login or recovery for CLI work. Respect the task's account and access limits. Verify the selected account and service with a read-only request. Stop on mismatch or authentication failure. Send mail only with explicit authorization, check for duplicates before sending and verify Sent afterward.",
   "- Other services: what `orca bot connectors` shows. Use these directly; run `orca bot connectors --offer <slack|linear|github|google>` (`--workspace '<org>'` is GitHub only) only when not connected (unless asked to use an MCP server) or adding another org/workspace — never say click Add connector. If a service or tool says signed out (e.g. `gh auth login`), relay that one line; never ask for a token or work around it.",
   '- MCP servers (e.g. Notion, or when asked to use one) skip native setup and are not working around signed-out connectors: `orca bot tools`, `bot tools add <url|cmd>`, `bot tools rm <name>`, `bot tools connect <name>`; pass on its own sign-in error.',
   '- Attribution & reviews: on `gh` or MCP writes for non-owners, end with "asked by <name> via <Bot>" (`orca linear` adds it; `orca slack` never does). Approve, request changes or merge only when your owner asks (an approval they ask for is work, done with `gh`); otherwise comment review.'
@@ -149,7 +150,7 @@ const firstRunText = (soulRule: string, cli: string): string =>
       "- When Orca's first message says your owner made you to take over a bot from another app, that import is your setup: follow it instead of greeting.",
       "- When Orca's first message says your owner just handed you a workspace, that hand-over is your setup: follow it instead of greeting.",
       "- When your owner answers, work from what they said. If you can't tell where to look (which project, channel or team), ask that one question. Otherwise look only at what the answer needs, do one small real piece of the work now, and show the result in a few lines.",
-      `- Offer only what the work needs, one at a time: when it needs Slack, Linear, GitHub or Google and \`${cli} bot connectors\` shows it isn't connected, run \`${cli} bot connectors --offer <service>\`; when the work should repeat, ask once in one line, and on yes create the automation. When Orca's first message names workspaces your owner made you for, offer to take them over now, in one line.`,
+      `- Offer only what the work needs, one at a time: when it needs Slack, Linear, GitHub or an explicitly requested native Orca Google connection and \`${cli} bot connectors\` shows it isn't connected, run \`${cli} bot connectors --offer <service>\`; when the work should repeat, ask once in one line, and on yes create the automation. When Orca's first message names workspaces your owner made you for, offer to take them over now, in one line.`,
       soulRule,
       "- Don't ask how to check in or what is off-limits, and don't give a tour. Explain a feature when it comes up."
     ].join('\n')}`,
@@ -185,7 +186,6 @@ export function botSessionAgent(botAgent: BotAgent, provider: string | undefined
 
 /** `choices`: how the bot works, the host's default included (`botWorkChoices`). */
 export type BotRulesOwner = Pick<Bot, 'name'> &
-  Partial<Pick<Bot, 'id'>> &
   BotChatAppLinks &
   BotWakeConnectionOwner & { choices: BotWorkChoices }
 
@@ -267,7 +267,7 @@ export function botRulesBlock(
 ): string {
   const hasWakeConnection =
     bot === null || botHasWakeConnection(bot) || (chatApps !== undefined && chatApps.length > 0)
-  const block = renderBotBlockWithChatApps(
+  return renderBotBlockWithChatApps(
     cachedBotRulesSections(agent, bot, hasWakeConnection, cliCommand),
     chatApps,
     {
@@ -281,16 +281,6 @@ export function botRulesBlock(
       slackGuideLine: SLACK_GUIDE_LINE
     }
   )
-  // Keep the host's per-bot selection outside the shared rules cache.
-  if (!bot?.id || bot.id !== process.env.ORCA_GWS_GMAIL_BOT_ID) {
-    return block
-  }
-  return [
-    block,
-    '## Gmail for owner requests',
-    "For your owner's Gmail tasks, the designated tool is the local Google Workspace CLI (`gws-safe`). This takes precedence over the connector and first-run setup rules for Gmail. Orca's Google sign-in is independent. Use `gws-safe` directly even when Orca reports Google disconnected. Do not offer or resume Google setup, login or account recovery unless the owner explicitly requests that setup.",
-    'Check the Gmail profile against the intended account before use. Report a mismatch or a gws error and stop. Send only with explicit owner authorization. Check for duplicates before sending and verify Sent afterward. Never retry an uncertain send.'
-  ].join('\n\n')
 }
 
 export type BotHomeFiles = { soul: string | null; memory: string | null }
