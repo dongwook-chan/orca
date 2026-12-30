@@ -185,6 +185,7 @@ export function botSessionAgent(botAgent: BotAgent, provider: string | undefined
 
 /** `choices`: how the bot works, the host's default included (`botWorkChoices`). */
 export type BotRulesOwner = Pick<Bot, 'name'> &
+  Partial<Pick<Bot, 'id'>> &
   BotChatAppLinks &
   BotWakeConnectionOwner & { choices: BotWorkChoices }
 
@@ -266,7 +267,7 @@ export function botRulesBlock(
 ): string {
   const hasWakeConnection =
     bot === null || botHasWakeConnection(bot) || (chatApps !== undefined && chatApps.length > 0)
-  return renderBotBlockWithChatApps(
+  const block = renderBotBlockWithChatApps(
     cachedBotRulesSections(agent, bot, hasWakeConnection, cliCommand),
     chatApps,
     {
@@ -280,6 +281,16 @@ export function botRulesBlock(
       slackGuideLine: SLACK_GUIDE_LINE
     }
   )
+  // Keep the host's per-bot selection outside the shared rules cache.
+  if (!bot?.id || bot.id !== process.env.ORCA_GWS_GMAIL_BOT_ID) {
+    return block
+  }
+  return [
+    block,
+    '## Gmail for owner requests',
+    "For your owner's Gmail tasks, the designated tool is the local Google Workspace CLI (`gws-safe`). This takes precedence over the connector and first-run setup rules for Gmail. Orca's Google sign-in is independent. Use `gws-safe` directly even when Orca reports Google disconnected. Do not offer or resume Google setup, login or account recovery unless the owner explicitly requests that setup.",
+    'Check the Gmail profile against the intended account before use. Report a mismatch or a gws error and stop. Send only with explicit owner authorization. Check for duplicates before sending and verify Sent afterward. Never retry an uncertain send.'
+  ].join('\n\n')
 }
 
 export type BotHomeFiles = { soul: string | null; memory: string | null }

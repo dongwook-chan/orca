@@ -1,5 +1,5 @@
 import { BOT_WORK_CHOICE_DEFAULTS } from '#shared/bots/settings/bot-work-choices'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
 import { botRulesBlock, botRulesSections, botSessionPreamble } from '../turns/bot-preamble'
 
@@ -7,6 +7,24 @@ const SLACK_IDENTITY_LINE =
   "- Slack is always you, the bot: `orca slack` (`find [--search '<words>' --workspace <name>]|read|post|react|edit`; correct a post with `slack edit <ref>`, never a second post; ask your owner if a place or workspace is ambiguous)."
 
 describe('per-bot chat app rules outside the shared preamble cache', () => {
+  it('isolates the host Gmail grant across bots with the same name and shared rules', () => {
+    const bot = { name: 'Scout', choices: BOT_WORK_CHOICE_DEFAULTS, slack: null }
+    const selected = { ...bot, id: 'selected' }
+    const other = { ...bot, id: 'other' }
+    vi.stubEnv('ORCA_GWS_GMAIL_BOT_ID', 'selected')
+    try {
+      const standard = botRulesBlock('codex', other, [])
+      const granted = botRulesBlock('codex', selected, [])
+      expect(granted).not.toBe(standard)
+      expect(botRulesBlock('codex', other, [])).toBe(standard)
+      expect(botRulesBlock('codex', bot, [])).toBe(standard)
+      vi.stubEnv('ORCA_GWS_GMAIL_BOT_ID', undefined)
+      expect(botRulesBlock('codex', selected, [])).toBe(standard)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('never leaks one bot’s connected chat apps through the shared rules cache', async () => {
     const slackBot = {
       id: 'b-slack',
